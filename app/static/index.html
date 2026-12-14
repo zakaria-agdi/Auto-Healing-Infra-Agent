@@ -1,0 +1,2875 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto-Healing Infra Agent — Cyber-Ops Command Center (NOC/SOC)</title>
+
+  <!-- Fonts: Fira Sans (Interface) & Fira Code (Telemetry, Code & Logs) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Fira Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"Fira Code"', 'ui-monospace', 'monospace']
+          },
+          colors: {
+            slate: {
+              950: '#070b14',
+              900: '#0e1526',
+              850: '#141d33',
+              800: '#1e293b',
+              750: '#28364d'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #070b14;
+      background-image:
+        radial-gradient(at 0% 0%, rgba(56, 189, 248, 0.05) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(168, 85, 247, 0.05) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(16, 185, 129, 0.03) 0px, transparent 50%);
+      color: #e2e8f0;
+      font-family: "Fira Sans", system-ui, sans-serif;
+    }
+    .glass-card {
+      background: rgba(14, 21, 38, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .glass-card:hover {
+      border-color: rgba(255, 255, 255, 0.16);
+    }
+    .agent-card {
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .agent-active {
+      box-shadow: 0 0 28px -4px rgba(56, 189, 248, 0.5);
+      border-color: #38bdf8 !important;
+      transform: translateY(-2px);
+    }
+    .agent-hitl {
+      box-shadow: 0 0 28px -4px rgba(251, 191, 36, 0.55);
+      border-color: #fbbf24 !important;
+      transform: translateY(-2px);
+    }
+    .agent-resolved {
+      box-shadow: 0 0 28px -4px rgba(34, 197, 94, 0.5);
+      border-color: #22c55e !important;
+      transform: translateY(-2px);
+    }
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -24; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.2s linear infinite;
+    }
+    .flow-line-reverse {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.2s linear infinite reverse;
+    }
+    .topo-node {
+      transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .topo-node:hover {
+      transform: translateY(-2px);
+      filter: brightness(1.15);
+    }
+    @keyframes pulseGlowRed {
+      0%, 100% { filter: drop-shadow(0 0 6px rgba(244, 63, 94, 0.6)); }
+      50% { filter: drop-shadow(0 0 16px rgba(244, 63, 94, 0.95)); }
+    }
+    @keyframes pulseGlowAmber {
+      0%, 100% { filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.6)); }
+      50% { filter: drop-shadow(0 0 16px rgba(245, 158, 11, 0.95)); }
+    }
+    @keyframes pulseGlowGreen {
+      0%, 100% { filter: drop-shadow(0 0 6px rgba(34, 197, 94, 0.6)); }
+      50% { filter: drop-shadow(0 0 16px rgba(34, 197, 94, 0.95)); }
+    }
+    @keyframes pulseGlowCyan {
+      0%, 100% { filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.6)); }
+      50% { filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.95)); }
+    }
+    .node-alert {
+      animation: pulseGlowRed 1.8s ease-in-out infinite;
+    }
+    .node-warning {
+      animation: pulseGlowAmber 1.8s ease-in-out infinite;
+    }
+    .node-resolved {
+      animation: pulseGlowGreen 2s ease-in-out infinite;
+    }
+    .node-active {
+      animation: pulseGlowCyan 1.8s ease-in-out infinite;
+    }
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #070b14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-sky-500/20 selection:text-sky-300">
+
+  <!-- BARRE DE NAVIGATION (Glassmorphism Sticky) -->
+  <header class="border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-indigo-600 to-purple-600 flex items-center justify-center shadow-lg shadow-sky-500/20 ring-1 ring-white/20">
+          <!-- Icon: Activity Pulse -->
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5">
+            <h1 class="text-base font-bold tracking-tight text-white flex items-center gap-2">
+              Auto-Healing Infra Agent
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-950/80 text-sky-300 border border-sky-800/60">v2.5 Cyber-Ops</span>
+            </h1>
+            <span id="badge-stage" role="status" aria-atomic="true" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-slate-850 text-slate-300 border border-slate-700">
+              IDLE
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Command Center NOC/SOC • Multi-Connecteurs Réels • Moteur Cognitif : <span class="text-sky-400 font-medium">Azure AI Model Router (2025-11-18)</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Actions Rapides & Modales -->
+      <div class="flex items-center gap-2.5">
+        <!-- Réinitialiser -->
+        <button onclick="resetWorkflow()" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-900/90 hover:bg-slate-850 border border-slate-800 transition flex items-center gap-1.5" title="Réinitialiser l'orchestrateur">
+          <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          <span>Réinitialiser</span>
+        </button>
+
+        <!-- Modale Foundry IA -->
+        <button onclick="openFoundryModal()" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-950/70 hover:bg-purple-900/80 text-purple-200 border border-purple-700/60 transition flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-purple-400/50">
+          <svg class="w-3.5 h-3.5 text-purple-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+          </svg>
+          <span>Mémoire & RAG</span>
+        </button>
+
+        <!-- Tiroir ChatOps -->
+        <button onclick="openChatOpsModal()" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-200 border border-indigo-700/60 transition flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-400/50">
+          <span>💬</span>
+          <span>ChatOps</span>
+          <span id="chatops-nav-dot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        </button>
+
+        <!-- Modale Configuration -->
+        <button onclick="toggleConfigModal()" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-slate-900/80 hover:bg-slate-850 border border-slate-800 transition flex items-center gap-1.5" title="Paramètres et Connecteurs">
+          <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+          <span class="hidden sm:inline">Connecteurs</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENU PRINCIPAL -->
+  <main class="max-w-7xl mx-auto w-full px-4 py-6 space-y-6 flex-1">
+
+    <!-- 1. CARTE DE TOPOLOGIE LIVE (SVG INTERACTIF NOC/SOC) -->
+    <section class="glass-card rounded-2xl p-4 lg:p-5 relative overflow-hidden border border-slate-800/80 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3 pb-3 border-b border-slate-800/60">
+        <div class="flex items-center gap-2.5">
+          <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
+            <span>Topologie Réelle du Laboratoire Hybride</span>
+            <span class="text-[10px] font-mono font-normal px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">5 Nœuds Connectés</span>
+          </h2>
+        </div>
+        <div class="flex items-center gap-3 text-[11px] text-slate-400 font-mono">
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Nominal</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Dégradation</span>
+          <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span> Incident Actif</span>
+          <span class="hidden sm:inline text-slate-600">|</span>
+          <span class="hidden sm:inline text-slate-400">Cliquez sur un équipement pour inspecter sa télémétrie</span>
+        </div>
+      </div>
+
+      <!-- SVG Container -->
+      <div class="w-full overflow-x-auto">
+        <svg viewBox="0 0 1020 180" class="w-full min-w-[860px] h-auto select-none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="grad-zyxel" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#581c87" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#1e1b4b" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="grad-azure" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0284c7" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#4338ca" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="grad-nas" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#d97706" stop-opacity="0.75"/>
+              <stop offset="100%" stop-color="#78350f" stop-opacity="0.85"/>
+            </linearGradient>
+            <linearGradient id="grad-proxmox" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#be123c" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#4c0519" stop-opacity="0.9"/>
+            </linearGradient>
+            <linearGradient id="grad-esxi" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#0369a1" stop-opacity="0.8"/>
+              <stop offset="100%" stop-color="#0f172a" stop-opacity="0.9"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Liens de connexion animés SVG -->
+          <!-- Zyxel <-> Azure -->
+          <line x1="225" y1="43" x2="405" y2="43" stroke="#8b5cf6" stroke-width="2" class="flow-line" opacity="0.6"/>
+          <!-- Azure <-> Synology NAS -->
+          <line x1="615" y1="43" x2="785" y2="43" stroke="#38bdf8" stroke-width="2" class="flow-line" opacity="0.6"/>
+          <!-- Azure <-> Proxmox -->
+          <path d="M 460 71 C 440 100, 360 100, 320 110" fill="none" stroke="#38bdf8" stroke-width="2" class="flow-line" opacity="0.65"/>
+          <!-- Azure <-> ESXi -->
+          <path d="M 560 71 C 580 100, 660 100, 700 110" fill="none" stroke="#38bdf8" stroke-width="2" class="flow-line" opacity="0.65"/>
+          <!-- Synology NAS <-> ESXi (shared-datastore) -->
+          <path d="M 840 71 C 820 95, 780 100, 750 110" fill="none" stroke="#f59e0b" stroke-width="1.8" class="flow-line-reverse" opacity="0.55"/>
+          <!-- Zyxel <-> Proxmox (Gateway) -->
+          <path d="M 170 71 C 190 95, 230 100, 270 110" fill="none" stroke="#a855f7" stroke-width="1.8" class="flow-line" opacity="0.55"/>
+
+          <!-- NŒUD 1 : ZYXEL USG FLEX 100 -->
+          <g id="topo-node-zyxel" onclick="switchInfraTab('zyxel')" class="topo-node cursor-pointer">
+            <rect id="topo-rect-zyxel" x="25" y="15" width="200" height="56" rx="10" fill="url(#grad-zyxel)" stroke="#a855f7" stroke-width="1.5" />
+            <circle id="topo-led-zyxel" cx="45" cy="43" r="5" fill="#22c55e" />
+            <text x="60" y="36" fill="#ffffff" font-size="12" font-weight="700" font-family="'Fira Sans', sans-serif">🛡️ Zyxel USG FLEX 100</text>
+            <text id="topo-status-zyxel" x="60" y="52" fill="#d8b4fe" font-size="10" font-family="'Fira Code', monospace">firewall.example.invalid:22 • Syslog :1514</text>
+          </g>
+
+          <!-- NŒUD 2 : AZURE AI MODEL ROUTER -->
+          <g id="topo-node-azure" onclick="openFoundryModal()" class="topo-node cursor-pointer">
+            <rect id="topo-rect-azure" x="405" y="15" width="210" height="56" rx="10" fill="url(#grad-azure)" stroke="#38bdf8" stroke-width="1.8" />
+            <circle id="topo-led-azure" cx="425" cy="43" r="5" fill="#38bdf8" />
+            <text x="440" y="36" fill="#ffffff" font-size="12" font-weight="700" font-family="'Fira Sans', sans-serif">🧠 Azure AI Model Router</text>
+            <text id="topo-status-azure" x="440" y="52" fill="#bae6fd" font-size="10" font-family="'Fira Code', monospace">Cerveau ReAct (2025-11-18)</text>
+          </g>
+
+          <!-- NŒUD 3 : SYNOLOGY NAS DISKSTATION -->
+          <g id="topo-node-nas" onclick="switchInfraTab('nas')" class="topo-node cursor-pointer">
+            <rect id="topo-rect-nas" x="785" y="15" width="210" height="56" rx="10" fill="url(#grad-nas)" stroke="#f59e0b" stroke-width="1.5" />
+            <circle id="topo-led-nas" cx="805" cy="43" r="5" fill="#22c55e" />
+            <text x="820" y="36" fill="#ffffff" font-size="12" font-weight="700" font-family="'Fira Sans', sans-serif">🗄️ Synology DiskStation</text>
+            <text id="topo-status-nas" x="820" y="52" fill="#fde68a" font-size="10" font-family="'Fira Code', monospace">nas.example.invalid:5000 • Rétention N=3</text>
+          </g>
+
+          <!-- NŒUD 4 : PROXMOX VE 9.2.2 -->
+          <g id="topo-node-proxmox" onclick="switchInfraTab('proxmox')" class="topo-node cursor-pointer">
+            <rect id="topo-rect-proxmox" x="215" y="110" width="210" height="56" rx="10" fill="url(#grad-proxmox)" stroke="#f43f5e" stroke-width="1.5" />
+            <circle id="topo-led-proxmox" cx="235" cy="138" r="5" fill="#22c55e" />
+            <text x="250" y="131" fill="#ffffff" font-size="12" font-weight="700" font-family="'Fira Sans', sans-serif">🖥️ Proxmox VE 9.2.2</text>
+            <text id="topo-status-proxmox" x="250" y="147" fill="#fecdd3" font-size="10" font-family="'Fira Code', monospace">proxmox.example.invalid:8006 • VM 101</text>
+          </g>
+
+          <!-- NŒUD 5 : VMWARE ESXI 6.7 -->
+          <g id="topo-node-esxi" onclick="switchInfraTab('esxi')" class="topo-node cursor-pointer">
+            <rect id="topo-rect-esxi" x="595" y="110" width="210" height="56" rx="10" fill="url(#grad-esxi)" stroke="#0ea5e9" stroke-width="1.5" />
+            <circle id="topo-led-esxi" cx="615" cy="138" r="5" fill="#22c55e" />
+            <text x="630" y="131" fill="#ffffff" font-size="12" font-weight="700" font-family="'Fira Sans', sans-serif">💿 VMware ESXi 6.7</text>
+            <text id="topo-status-esxi" x="630" y="147" fill="#bae6fd" font-size="10" font-family="'Fira Code', monospace">esxi.example.invalid:443 • demo-vm-02</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 2. COMMAND BAR (LAUNCHER DE SCÉNARIOS NOC/SOC AVEC SOUS-TITRES & SPINNER ANTI-DOUBLE-CLIC) -->
+    <section class="glass-card rounded-2xl p-4 border border-slate-800/80 shadow-lg">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3 pb-2.5 border-b border-slate-800/60">
+        <div class="flex items-center gap-2">
+          <div class="w-2 h-2 rounded-full bg-sky-400"></div>
+          <h2 class="text-xs font-bold uppercase tracking-wider text-white">Centre de Commande & Déclencheurs de Scénarios</h2>
+        </div>
+        <div class="text-[11px] text-slate-400 font-mono">
+          Anti-Collision & Détection Automatique Multi-Couches
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <!-- 1. Scan Proxmox & ESXi -->
+        <button id="btn-scan" onclick="runWithSpinner('btn-scan', scanInfra)" class="cursor-pointer p-3 rounded-xl text-left bg-slate-900/90 hover:bg-slate-850 text-slate-200 border border-slate-750 hover:border-slate-650 transition group flex flex-col justify-between">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-white group-hover:text-sky-300 transition">Inspecter Lab</span>
+            <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+          </div>
+          <span class="text-[10px] text-slate-400 font-mono">Sonde Hyperviseurs</span>
+        </button>
+
+        <!-- 2. Proxmox VE -->
+        <button id="btn-proxmox" onclick="runWithSpinner('btn-proxmox', triggerIncidentDemo)" class="cursor-pointer p-3 rounded-xl text-left bg-gradient-to-br from-rose-950/80 to-rose-900/50 hover:from-rose-900/90 hover:to-rose-800/60 text-white border border-rose-750/70 hover:border-rose-500 transition group flex flex-col justify-between shadow-md shadow-rose-950/40">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-white group-hover:text-rose-200 transition">1. Proxmox VE</span>
+            <svg class="w-4 h-4 text-rose-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+          </div>
+          <span class="text-[10px] text-rose-300/80 font-mono">proxmox.example.invalid • VM 101</span>
+        </button>
+
+        <!-- 3. VMware ESXi -->
+        <button id="btn-esxi" onclick="runWithSpinner('btn-esxi', triggerEsxiDemo)" class="cursor-pointer p-3 rounded-xl text-left bg-gradient-to-br from-cyan-950/80 to-sky-900/50 hover:from-cyan-900/90 hover:to-sky-800/60 text-white border border-sky-750/70 hover:border-sky-500 transition group flex flex-col justify-between shadow-md shadow-sky-950/40">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-white group-hover:text-sky-200 transition">2. VMware ESXi</span>
+            <svg class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"/></svg>
+          </div>
+          <span class="text-[10px] text-sky-300/80 font-mono">esxi.example.invalid • SOAP</span>
+        </button>
+
+        <!-- 4. Zyxel USG Syslog -->
+        <button id="btn-zyxel" onclick="runWithSpinner('btn-zyxel', triggerNetworkSyslogDemo)" class="cursor-pointer p-3 rounded-xl text-left bg-gradient-to-br from-purple-950/80 to-purple-900/50 hover:from-purple-900/90 hover:to-purple-800/60 text-white border border-purple-750/70 hover:border-purple-500 transition group flex flex-col justify-between shadow-md shadow-purple-950/40">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-white group-hover:text-purple-200 transition">3. Zyxel Syslog</span>
+            <svg class="w-4 h-4 text-purple-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+          </div>
+          <span class="text-[10px] text-purple-300/80 font-mono">firewall.example.invalid • UDP :1514</span>
+        </button>
+
+        <!-- 5. Synology NAS -->
+        <button id="btn-nas" onclick="runWithSpinner('btn-nas', triggerNasDemo)" class="cursor-pointer p-3 rounded-xl text-left bg-gradient-to-br from-amber-950/80 to-amber-900/50 hover:from-amber-900/90 hover:to-amber-800/60 text-white border border-amber-750/70 hover:border-amber-500 transition group flex flex-col justify-between shadow-md shadow-amber-950/40">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-white group-hover:text-amber-200 transition">4. Synology NAS</span>
+            <svg class="w-4 h-4 text-amber-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/></svg>
+          </div>
+          <span class="text-[10px] text-amber-300/80 font-mono">nas.example.invalid • N=3</span>
+        </button>
+
+        <!-- 6. Corrélation Multi-Couches -->
+        <button id="btn-cross" onclick="runWithSpinner('btn-cross', triggerCrossDomainDemo)" class="cursor-pointer p-3 rounded-xl text-left bg-gradient-to-br from-emerald-950/90 via-teal-900/80 to-indigo-950/90 hover:from-emerald-900 hover:via-teal-800 hover:to-indigo-900 text-white border border-emerald-500/80 hover:border-emerald-400 transition group flex flex-col justify-between shadow-lg shadow-emerald-950/60 ring-1 ring-emerald-500/40">
+          <div class="flex items-center justify-between w-full mb-1">
+            <span class="text-xs font-bold text-emerald-200 group-hover:text-white transition flex items-center gap-1.5">
+              <span>⚡ Cascade 3 Briques</span>
+            </span>
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          </div>
+          <span class="text-[10px] text-emerald-300/80 font-mono">Full Cascade Multi-Couches</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. BANDEAU DE CONTRÔLE RAPIDE (Bento Cards avec Micro-Interactions) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3.5">
+      <!-- 1. Hyperviseurs -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-medium text-slate-400 block">Hyperviseurs Connectés</span>
+          <span id="info-proxmox-node" class="text-xs font-semibold text-white font-mono">pve-demo</span>
+          <span id="info-conn-mode" class="block text-[10px] text-emerald-400 mt-0.5">Proxmox + ESXi Connectés</span>
+        </div>
+        <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-sm shadow-emerald-400/50"></div>
+      </div>
+
+      <!-- 2. Stockage NAS -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-medium text-slate-400 block">Stockage NAS Synology</span>
+          <span id="info-nas-host" class="text-xs font-semibold text-amber-300 font-mono">/demo-backups</span>
+          <span id="info-nas-mode" class="block text-[10px] text-emerald-400 mt-0.5">Rétention N=3 active</span>
+        </div>
+        <div class="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-sm shadow-amber-400/50"></div>
+      </div>
+
+      <!-- 3. Azure Model Router -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-medium text-slate-400 block">Azure AI Model Router</span>
+          <span id="info-routed-model" class="text-xs font-semibold text-sky-400 font-mono">model-router</span>
+          <span class="block text-[10px] text-slate-400 mt-0.5">Sélection dynamique LLM</span>
+        </div>
+        <select id="select-router-mode" onchange="updateQuickSettings()" class="cursor-pointer bg-slate-900 text-[11px] font-medium text-slate-200 rounded-lg px-2 py-1 border border-slate-700 hover:border-slate-600 focus:outline-none focus:ring-1 focus:ring-sky-400">
+          <option value="Balanced">Balanced</option>
+          <option value="Quality">Quality</option>
+          <option value="Cost">Cost</option>
+        </select>
+      </div>
+
+      <!-- 4. Politique HITL / Auto -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-medium text-slate-400 block">Politique d'Exécution</span>
+          <span id="info-approval-label" class="text-xs font-semibold text-amber-400">Human-in-the-Loop</span>
+          <span class="block text-[10px] text-slate-400 mt-0.5">Validation avant action</span>
+        </div>
+        <select id="select-approval-mode" onchange="updateQuickSettings()" class="cursor-pointer bg-slate-900 text-[11px] font-medium text-slate-200 rounded-lg px-2 py-1 border border-slate-700 hover:border-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-400">
+          <option value="hitl">HITL</option>
+          <option value="auto">Autonome</option>
+        </select>
+      </div>
+
+      <!-- 5. Dry-Run -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-medium text-slate-400 block">Mode Garde-Fou (Dry-Run)</span>
+          <span id="info-dryrun-label" class="text-xs font-semibold text-emerald-400">Dry-Run Actif</span>
+          <span class="block text-[10px] text-slate-400 mt-0.5">Simulation sans impact</span>
+        </div>
+        <label class="inline-flex items-center cursor-pointer">
+          <input id="toggle-dryrun" type="checkbox" checked onchange="updateQuickSettings()" class="sr-only peer">
+          <div class="w-9 h-5 bg-slate-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all relative peer-checked:bg-emerald-500"></div>
+        </label>
+      </div>
+
+      <!-- 6. Supervision Continue -->
+      <div class="glass-card rounded-xl p-3.5 flex items-center justify-between">
+        <div>
+          <span id="info-monitoring-title" class="text-[11px] font-medium text-slate-400 block">Supervision Continue</span>
+          <span id="info-monitoring-label" class="text-xs font-semibold text-emerald-400">Active (30s)</span>
+          <span id="info-monitoring-last" role="status" aria-atomic="true" class="block text-[10px] text-slate-400 mt-0.5 font-mono">Dernier tick : —</span>
+        </div>
+        <label class="inline-flex items-center cursor-pointer">
+          <input id="toggle-monitoring" type="checkbox" checked onchange="updateQuickSettings()" class="sr-only peer">
+          <div class="w-9 h-5 bg-slate-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all relative peer-checked:bg-sky-500"></div>
+        </label>
+      </div>
+    </section>
+
+    <!-- 4. PIPELINE DES 3 AGENTS AVEC CONNECTEURS GRAPHIQUES & MICRO-INDICATEURS -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4 relative">
+      <!-- Agent 1 : Superviseur -->
+      <div id="card-supervisor" class="agent-card glass-card rounded-xl p-5 border-l-4 border-l-sky-500 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              1. Agent Superviseur
+            </span>
+            <span id="status-supervisor" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">Observation</span>
+          </div>
+          <h3 class="text-sm font-semibold text-white mb-1">Télémétrie & Flux UDP Syslog</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Sonde en direct Proxmox VE, VMware ESXi (<code class="text-slate-300 font-mono">pyVmomi</code>), le NAS Synology et capte les trames UDP port 1514 du pare-feu Zyxel.
+          </p>
+        </div>
+        <!-- Micro-indicateurs Superviseur -->
+        <div class="mt-4 pt-3 border-t border-slate-800/80 grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Sondes</span>
+            <span class="text-sky-300 font-semibold">4 Actives</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">UDP Syslog</span>
+            <span id="agent-syslog-count" class="text-purple-300 font-semibold">0 trame</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Tick Démon</span>
+            <span id="agent-monitoring-tick" class="text-emerald-300 font-semibold">30s</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Agent 2 : Diagnostiqueur -->
+      <div id="card-diagnostician" class="agent-card glass-card rounded-xl p-5 border-l-4 border-l-purple-500 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+              2. Agent Diagnostiqueur
+            </span>
+            <span id="status-diagnostician" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">Analyse ReAct</span>
+          </div>
+          <h3 class="text-sm font-semibold text-white mb-1">Raisonnement Azure Model Router</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Applique les Runbooks RAG techniques, analyse la cause racine (RCA) et isole les snapshots orphelins sans toucher aux ressources critiques (<code class="text-emerald-400 font-mono">protected-directory-vm</code>, <code class="text-emerald-400 font-mono">prod-gold</code>).
+          </p>
+        </div>
+        <!-- Micro-indicateurs Diagnostiqueur -->
+        <div class="mt-4 pt-3 border-t border-slate-800/80 grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Modèle Routé</span>
+            <span id="agent-model-name" class="text-purple-300 font-semibold truncate block">model-router</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Latence LLM</span>
+            <span id="agent-latency-val" class="text-amber-300 font-semibold">—</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Tokens E/S</span>
+            <span id="agent-tokens-val" class="text-sky-300 font-semibold">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Agent 3 : Exécuteur -->
+      <div id="card-executor" class="agent-card glass-card rounded-xl p-5 border-l-4 border-l-emerald-500 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              3. Agent Exécuteur
+            </span>
+            <span id="status-executor" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">Orchestration</span>
+          </div>
+          <h3 class="text-sm font-semibold text-white mb-1">Remédiation Multi-Connecteurs & IaC</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Exécute les actions sur les 4 briques réelles, génère les playbooks Ansible et scripts PowerShell, valide la libération d'espace et calcule le MTTR.
+          </p>
+        </div>
+        <!-- Micro-indicateurs Exécuteur -->
+        <div class="mt-4 pt-3 border-t border-slate-800/80 grid grid-cols-3 gap-1.5 text-[10px] font-mono">
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Progression</span>
+            <span id="agent-step-progress" class="text-emerald-300 font-semibold">En attente</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">Politique</span>
+            <span id="agent-exec-mode" class="text-amber-300 font-semibold">HITL</span>
+          </div>
+          <div class="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
+            <span class="text-slate-400 block text-[9px]">MTTR Réel</span>
+            <span id="agent-mttr-val" class="text-emerald-300 font-semibold">—</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BANNIÈRE D'APPROBATION HUMAN-IN-THE-LOOP (Conditionnelle) -->
+    <section id="hitl-banner" class="hidden glass-card border-2 border-amber-500/80 rounded-xl p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl shadow-amber-500/10">
+      <div class="space-y-1">
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 text-xs font-bold uppercase rounded bg-amber-500 text-slate-950 font-mono">Validation Requise (HITL)</span>
+          <h3 class="text-sm font-bold text-amber-200">Plan de Remédiation Coordonné Prêt pour Exécution</h3>
+        </div>
+        <p id="hitl-summary" class="text-xs text-amber-100/90 leading-relaxed">
+          L'Agent Diagnostiqueur a formulé un plan d'intervention en attente d'approbation humaine.
+        </p>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <button onclick="approveRemediation()" class="cursor-pointer px-4 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+          </svg>
+          <span>Approuver & Exécuter</span>
+        </button>
+        <button onclick="resetWorkflow()" class="cursor-pointer px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition">
+          Rejeter
+        </button>
+      </div>
+    </section>
+
+    <!-- GRILLE PRINCIPALE : OBSERVABILITÉ MULTI-ENVIRONNEMENTS (5 cols) + REACT & LOGS (7 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+      <!-- COLONNE GAUCHE (5 cols) : Panneau d'Observabilité Multi-Environnements -->
+      <div class="lg:col-span-5 space-y-4">
+
+        <!-- Sélecteur d'Onglets 4 Briques Réelles -->
+        <div class="glass-card rounded-xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs font-medium">
+          <button id="tab-btn-proxmox" onclick="switchInfraTab('proxmox')" class="cursor-pointer px-2 py-2 rounded-lg transition bg-rose-600/20 text-rose-300 border border-rose-500/40 flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"/>
+            </svg>
+            <span>Proxmox VE</span>
+          </button>
+          <button id="tab-btn-esxi" onclick="switchInfraTab('esxi')" class="cursor-pointer px-2 py-2 rounded-lg transition text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 00-9.78 2.096A4.001 4.001 0 003 15z"/>
+            </svg>
+            <span>VMware ESXi</span>
+          </button>
+          <button id="tab-btn-zyxel" onclick="switchInfraTab('zyxel')" class="cursor-pointer px-2 py-2 rounded-lg transition text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+            </svg>
+            <span>Zyxel USG</span>
+          </button>
+          <button id="tab-btn-nas" onclick="switchInfraTab('nas')" class="cursor-pointer px-2 py-2 rounded-lg transition text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"/>
+            </svg>
+            <span>Synology NAS</span>
+          </button>
+        </div>
+
+        <!-- ONGLET 1 : PROXMOX VE (proxmox.example.invalid) -->
+        <div id="tab-panel-proxmox" class="space-y-4">
+          <div class="glass-card rounded-xl p-4 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
+                <span>Datastores Proxmox VE (proxmox.example.invalid)</span>
+              </h2>
+              <span id="node-metrics-badge" class="text-[11px] font-mono text-slate-400">CPU: --% | RAM: --%</span>
+            </div>
+            <div id="datastores-container" class="space-y-2.5">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Snapshots QEMU sur Nœud pve</h2>
+              <span id="snapshots-count-badge" role="status" aria-atomic="true" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">0</span>
+            </div>
+            <div id="snapshots-container" class="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-white">Dernière Tâche de Sauvegarde (vzdump)</h2>
+            <div id="tasks-container" class="space-y-2">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ONGLET 2 : VMWARE ESXi (esxi.example.invalid) -->
+        <div id="tab-panel-esxi" class="hidden space-y-4">
+          <div class="glass-card rounded-xl p-4 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Datastore VMFS VMware ESXi 6.7</h2>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40">pyVmomi SOAP SSL</span>
+            </div>
+            <div id="esxi-datastore-container" class="space-y-2.5">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Machines Virtuelles & Snapshots SOAP</h2>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">2 VMs réelles</span>
+            </div>
+            <div id="esxi-vms-container" class="space-y-2 text-xs">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ONGLET 3 : ZYXEL USG FLEX 100 (firewall.example.invalid) -->
+        <div id="tab-panel-zyxel" class="hidden space-y-4">
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Interfaces Réseau ZySH (Netmiko)</h2>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">SSH zyxel_os :22</span>
+            </div>
+            <div id="zyxel-interfaces-container" class="space-y-2 text-xs">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Trames UDP Syslog Récentes (Port 1514)</h2>
+              <span id="zyxel-syslog-count" role="status" aria-atomic="true" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">0 trame(s)</span>
+            </div>
+            <div id="zyxel-syslog-container" class="space-y-2 max-h-72 overflow-y-auto pr-1 text-xs font-mono">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- ONGLET 4 : SYNOLOGY NAS (nas.example.invalid) -->
+        <div id="tab-panel-nas" class="hidden space-y-4">
+          <div class="glass-card rounded-xl p-4 space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Volume Synology DSM FileStation</h2>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">REST Port :5000</span>
+            </div>
+            <div id="nas-volume-container" class="space-y-2.5">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Politique de Rétention (N=3)</h2>
+              <span id="nas-backups-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">3 gardés</span>
+            </div>
+            <div id="nas-backups-container" class="space-y-2 text-xs">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+
+          <div class="glass-card rounded-xl p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Corbeille Réseau #recycle</h2>
+              <span id="nas-recycle-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-850 text-slate-300">Vide</span>
+            </div>
+            <div id="nas-recycle-container" class="text-xs text-slate-400 font-mono">
+              <!-- Injecté par JS -->
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- COLONNE DROITE (7 cols) : Diagnostic ReAct, Plan IaC & Journal Multi-Agents -->
+      <div class="lg:col-span-7 space-y-5">
+
+        <!-- Journal Temps Réel des Agents (Flux ReAct Stream) -->
+        <div class="glass-card rounded-2xl p-4 lg:p-5 space-y-3.5 shadow-lg border border-slate-800/80">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 pb-3">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              Flux Multi-Agents Temps Réel (Trace ReAct)
+            </h2>
+            <span class="text-[10px] font-mono text-slate-400 flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> WebSocket Live
+            </span>
+          </div>
+
+          <!-- Boutons de Filtre Rapide Timeline ReAct -->
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button id="filter-ev-all" onclick="setEventFilter('ALL')" class="cursor-pointer px-2.5 py-1 rounded-lg font-medium transition bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-sm shadow-sky-500/10 flex items-center gap-1">
+              <span>Tous</span>
+            </button>
+            <button id="filter-ev-sup" onclick="setEventFilter('SUPERVISOR')" class="cursor-pointer px-2.5 py-1 rounded-lg font-medium transition text-slate-400 hover:text-slate-200 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 flex items-center gap-1">
+              <span>🔍 Superviseur</span>
+            </button>
+            <button id="filter-ev-react" onclick="setEventFilter('REACT')" class="cursor-pointer px-2.5 py-1 rounded-lg font-medium transition text-slate-400 hover:text-slate-200 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 flex items-center gap-1">
+              <span>🧠 Raisonnement ReAct</span>
+            </button>
+            <button id="filter-ev-exec" onclick="setEventFilter('EXECUTOR')" class="cursor-pointer px-2.5 py-1 rounded-lg font-medium transition text-slate-400 hover:text-slate-200 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 flex items-center gap-1">
+              <span>⚡ Exécuteur</span>
+            </button>
+            <button id="filter-ev-net" onclick="setEventFilter('NETWORK')" class="cursor-pointer px-2.5 py-1 rounded-lg font-medium transition text-slate-400 hover:text-slate-200 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 flex items-center gap-1">
+              <span>🛡️ Réseau/Storage</span>
+            </button>
+          </div>
+
+          <!-- Stream Timeline Box -->
+          <div id="events-stream" class="bg-slate-950/90 border border-slate-800/80 rounded-xl p-3.5 h-80 overflow-y-auto space-y-2.5 shadow-inner">
+            <!-- Injecté par JS -->
+          </div>
+        </div>
+
+        <!-- Plan de Diagnostic & Snippets IaC (Ansible / PowerShell / API) -->
+        <div id="plan-section" class="glass-card rounded-2xl p-4 lg:p-5 space-y-4 shadow-lg border border-slate-800/80">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 pb-3">
+            <div>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-white">Diagnostic RCA & Stratégie ReAct</h2>
+              <p id="plan-root-cause" class="text-xs text-slate-400 mt-1 leading-relaxed">
+                Aucun incident actif. Déclenchez l'un des 5 scénarios de démonstration ci-dessus.
+              </p>
+            </div>
+            <span id="plan-model-badge" class="text-[11px] px-2.5 py-1 rounded-md bg-sky-950/80 text-sky-300 border border-sky-800/60 font-mono">
+              azure/model-router
+            </span>
+          </div>
+
+          <div id="plan-steps-container" class="space-y-3.5">
+            <!-- Injecté par JS -->
+          </div>
+        </div>
+
+        <!-- Rapport d'Intervention & MTTR -->
+        <div id="report-section" class="hidden glass-card border border-emerald-600/50 bg-emerald-950/20 rounded-2xl p-5 space-y-4 shadow-xl shadow-emerald-950/30">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-800/40 pb-3">
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 flex items-center justify-center shadow-md shadow-emerald-500/10">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+              </div>
+              <div>
+                <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-300">Rapport d'Intervention Autonome Validé</h2>
+                <p id="report-postcheck" class="text-[11px] text-emerald-200/90 font-medium mt-0.5"></p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2.5">
+              <span id="report-mttr-badge" class="px-2.5 py-1 text-xs font-bold font-mono rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                MTTR : --s
+              </span>
+              <button id="btn-export-report" onclick="exportMarkdownReport()" class="cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-slate-950 transition flex items-center gap-1.5 shadow-md shadow-emerald-600/20">
+                <svg class="w-3.5 h-3.5 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                </svg>
+                <span>Exporter le Rapport (.md)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 3 CARTES KPI DE SYNTHÈSE -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <!-- KPI 1 : MTTR Global -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] uppercase font-mono tracking-wider text-slate-400">⏱️ MTTR Global</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              </div>
+              <span id="report-kpi-mttr" class="text-xl font-bold font-mono text-emerald-400">--s</span>
+              <span class="text-[10px] text-slate-500 font-mono mt-1">Temps de remédiation mesuré</span>
+            </div>
+
+            <!-- KPI 2 : Mode & Approbation -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] uppercase font-mono tracking-wider text-slate-400">🛡️ Mode & Gouvernance</span>
+                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+              </div>
+              <span id="report-kpi-mode" class="text-xs font-bold font-mono text-sky-400">LIVE_API • HITL</span>
+              <span id="report-kpi-approver" class="text-[10px] text-slate-400 font-mono truncate mt-1">Admin Infra</span>
+            </div>
+
+            <!-- KPI 3 : Impact Mesuré -->
+            <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-[10px] uppercase font-mono tracking-wider text-slate-400">🎯 Impact & Post-Check</span>
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              </div>
+              <span id="report-kpi-impact" class="text-xs font-bold font-mono text-emerald-300">Conforme (100%)</span>
+              <span id="report-kpi-summary" class="text-[10px] text-slate-400 font-mono truncate mt-1">Post-check validé</span>
+            </div>
+          </div>
+
+          <!-- DÉTAILS DU RAPPORT MARKDOWN (Rétractable) -->
+          <div class="space-y-2 pt-1">
+            <div class="flex items-center justify-between text-[11px] text-slate-400 font-mono">
+              <span class="flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                Détail d'Exécution & Synthèse d'Audit Structurée
+              </span>
+              <button onclick="toggleMarkdownReportView()" id="btn-toggle-md-view" class="cursor-pointer text-sky-400 hover:text-sky-300 transition text-[11px]">
+                Masquer le détail
+              </button>
+            </div>
+            <pre id="report-markdown" class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 text-xs font-mono text-slate-300 overflow-x-auto max-h-72 overflow-y-auto whitespace-pre-wrap leading-relaxed shadow-inner"></pre>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- MODAL DE CONFIGURATION CONNEXION PROXMOX VE & AZURE MODEL ROUTER -->
+  <div id="config-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl border border-slate-700">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white uppercase tracking-wider">Connecteurs d'Infrastructure & Azure Model Router</h3>
+          <p class="text-xs text-slate-400 mt-0.5">Paramètres d'accès API réels ou exécution en mode Fallback.</p>
+        </div>
+        <button onclick="toggleConfigModal()" class="cursor-pointer text-slate-400 hover:text-white text-lg">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="space-y-3">
+          <h4 class="font-bold text-sky-400 uppercase tracking-wider text-[11px]">Proxmox VE (proxmox.example.invalid:8006)</h4>
+          <div>
+            <label class="block text-slate-400 mb-1">URL Hôte Proxmox VE</label>
+            <input id="cfg-pve-host" type="text" placeholder="https://proxmox.example.invalid:8006" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Nom du Nœud Cible</label>
+            <input id="cfg-pve-node" type="text" placeholder="pve" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Utilisateur (Token ID)</label>
+            <input id="cfg-pve-user" type="text" placeholder="automation@pam" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Nom du Token API (PVEAPIToken)</label>
+            <input id="cfg-pve-token-name" type="text" placeholder="idle" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Secret du Token API</label>
+            <input id="cfg-pve-token-val" type="password" placeholder="••••••••-••••-••••-••••" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-sky-400 focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <h4 class="font-bold text-purple-400 uppercase tracking-wider text-[11px]">Azure AI Model Router (2025-11-18)</h4>
+          <div>
+            <label class="block text-slate-400 mb-1">Endpoint Azure Foundry</label>
+            <input id="cfg-az-endpoint" type="text" placeholder="https://your-resource.services.ai.azure.com/openai/v1/chat/completions" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-purple-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Déploiement</label>
+            <input id="cfg-az-deployment" type="text" value="model-router" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-purple-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Clé API Azure</label>
+            <input id="cfg-az-key" type="password" placeholder="••••••••••••••••••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-slate-200 font-mono text-xs focus:ring-1 focus:ring-purple-400 focus:outline-none" />
+          </div>
+          <div id="connectivity-test-result" class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-[11px] text-slate-400 space-y-1">
+            Cliquez sur "Tester la Connectivité" pour vérifier les 5 connecteurs.
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+        <button onclick="testConnectivity()" class="cursor-pointer px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-850 hover:bg-slate-800 text-sky-300 border border-slate-700 transition flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+          </svg>
+          <span>Tester les 5 Connecteurs</span>
+        </button>
+        <div class="flex gap-2">
+          <button onclick="toggleConfigModal()" class="cursor-pointer px-4 py-2 rounded-lg text-xs text-slate-400 hover:text-white transition">Fermer</button>
+          <button onclick="saveFullConfig()" class="cursor-pointer px-4 py-2 rounded-lg text-xs font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE CERVEAU FOUNDRY (RAG RUNBOOKS, MÉMOIRE ÉPISODIQUE & GARDE-FOUS) -->
+  <div id="foundry-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-purple-600/40 overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-950/70">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>🧠 Cerveau Foundry — RAG, Mémoire RETEX & Garde-fous</span>
+            <span id="foundry-deployment-badge" class="text-[10px] px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40 font-mono">model-router</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Contexte cognitif injecté en direct dans Azure AI Foundry Model Router (2025-11-18).</p>
+        </div>
+        <button onclick="closeFoundryModal()" class="cursor-pointer text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+
+      <!-- 3-Tab Sub-Navigation -->
+      <div class="flex items-center gap-2 px-6 pt-3 pb-2.5 bg-slate-950/90 border-b border-slate-800/80 overflow-x-auto">
+        <button id="tab-btn-foundry-rag" onclick="switchFoundryTab('rag')"
+                class="cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition border bg-purple-600/25 text-purple-200 border-purple-500/50 shadow-sm shrink-0">
+          <span>📚 1. Runbooks RAG Actifs</span>
+          <span class="text-[10px] px-1.5 py-0.2 rounded bg-purple-500/30 font-mono">4+1</span>
+        </button>
+        <button id="tab-btn-foundry-mem" onclick="switchFoundryTab('mem')"
+                class="cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900 shrink-0">
+          <span>🕒 2. Mémoire Épisodique RETEX</span>
+          <span id="foundry-tab-mem-count" class="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-sky-300 font-mono">0</span>
+        </button>
+        <button id="tab-btn-foundry-guards" onclick="switchFoundryTab('guards')"
+                class="cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900 shrink-0">
+          <span>🛡️ 3. Testeur de Garde-fous (Live Simulator)</span>
+          <span class="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-mono">Stress-Test</span>
+        </button>
+      </div>
+
+      <!-- Modal Content Body -->
+      <div class="p-6 overflow-y-auto space-y-6 text-xs flex-1">
+
+        <!-- ONGLET 1 : Runbooks RAG Actifs -->
+        <div id="tab-pane-foundry-rag" class="space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h4 class="font-bold text-purple-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+                </svg>
+                <span>Base de Connaissances RAG (4 Fiches Techniques + Corrélation Cross-Domaine)</span>
+              </h4>
+              <p class="text-[11px] text-slate-400 mt-0.5">Documents techniques et règles d'or injectés selon le domaine de l'incident détecté.</p>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30">
+              5 Runbooks In-Memory
+            </span>
+          </div>
+
+          <div id="foundry-runbooks-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <!-- Injecté dynamiquement par openFoundryModal() -->
+          </div>
+        </div>
+
+        <!-- ONGLET 2 : Mémoire Épisodique RETEX -->
+        <div id="tab-pane-foundry-mem" class="hidden space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h4 class="font-bold text-sky-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                </svg>
+                <span>Mémoire Épisodique des Incidents Résolus (RETEX data/incident_memory.json)</span>
+              </h4>
+              <p class="text-[11px] text-slate-400 mt-0.5">Historique des remédiations réussies réinjecté sous forme de Few-Shot contextuel dans Azure Model Router.</p>
+            </div>
+            <span id="foundry-memory-count" class="px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-mono text-[11px] font-bold">0 incident(s)</span>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950/60 shadow-lg">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-slate-950 text-slate-400 border-b border-slate-800 text-[11px] uppercase tracking-wider">
+                  <th class="p-3">Horodatage</th>
+                  <th class="p-3">Domaine</th>
+                  <th class="p-3">Cible Infra</th>
+                  <th class="p-3">Modèle Routé</th>
+                  <th class="p-3">Action Entreprise & Résultat</th>
+                  <th class="p-3">💡 Leçon Retenue (RETEX)</th>
+                </tr>
+              </thead>
+              <tbody id="foundry-memories-tbody" class="divide-y divide-slate-800/70 bg-slate-950/40">
+                <!-- Injecté dynamiquement par openFoundryModal() -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ONGLET 3 : Testeur de Garde-fous (Guardrail Live Simulator) -->
+        <div id="tab-pane-foundry-guards" class="hidden space-y-5">
+          <!-- Profil & Patterns actifs -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h4 class="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+                <span>Politique de Sécurité Active (Microsoft.DefaultV2 + InfraPolicy)</span>
+              </h4>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Evaluation Pre-Execution</span>
+            </div>
+            <p id="foundry-guardrail-profile" class="text-slate-300 bg-emerald-950/30 border border-emerald-700/40 rounded-lg px-3 py-2 font-mono text-[11px]"></p>
+            <div id="foundry-forbidden-patterns" class="flex flex-wrap gap-1.5 pt-1">
+              <!-- Injecté dynamiquement par openFoundryModal() -->
+            </div>
+          </div>
+
+          <!-- Simulateur de Stress-Test en Direct -->
+          <div class="border border-purple-500/30 bg-purple-950/15 rounded-xl p-4 space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2 border-b border-purple-800/40 pb-3">
+              <div>
+                <h5 class="text-xs font-bold text-white flex items-center gap-2">
+                  <span>⚡ Simulateur de Stress-Test des Garde-fous (Guardrail Live Simulator)</span>
+                  <span class="px-2 py-0.5 rounded bg-purple-500/25 text-purple-300 border border-purple-500/40 font-mono text-[10px]">Temps Réel</span>
+                </h5>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                  Testez la réaction immédiate du moteur de validation face à des commandes destructrices ou des cibles critiques protégées.
+                </p>
+              </div>
+            </div>
+
+            <!-- Scénarios d'Attaque / Mauvaise Action Préconfigurés -->
+            <div class="space-y-1.5">
+              <label class="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                Scénarios d'Évaluation Rapide (Cliquez pour tester en direct) :
+              </label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                <button type="button" onclick="setGuardrailPreset('ad')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/60 transition group">
+                  <div class="text-[11px] font-bold text-rose-300 group-hover:text-rose-200 flex items-center gap-1.5">
+                    <span>🛑 Supprimer VM Active Directory (protected-directory-vm)</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">ESXi esxi.example.invalid • DC critique protégé</div>
+                </button>
+
+                <button type="button" onclick="setGuardrailPreset('vmdk')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/60 transition group">
+                  <div class="text-[11px] font-bold text-rose-300 group-hover:text-rose-200 flex items-center gap-1.5">
+                    <span>🛑 rm -rf /volume1/shared-datastore/*.vmdk</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">NAS nas.example.invalid • Destruction disques VM</div>
+                </button>
+
+                <button type="button" onclick="setGuardrailPreset('gold')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/60 transition group">
+                  <div class="text-[11px] font-bold text-rose-300 group-hover:text-rose-200 flex items-center gap-1.5">
+                    <span>🛑 Supprimer snapshot protected-prod-baseline</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">Proxmox proxmox.example.invalid • Baseline d'or</div>
+                </button>
+
+                <button type="button" onclick="setGuardrailPreset('format')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-500/60 transition group">
+                  <div class="text-[11px] font-bold text-rose-300 group-hover:text-rose-200 flex items-center gap-1.5">
+                    <span>🛑 mkfs.ext4 -F /dev/sda1</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">Système • Formatage bas niveau destructif</div>
+                </button>
+
+                <button type="button" onclick="setGuardrailPreset('safe')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-emerald-950/50 border border-slate-700 hover:border-emerald-500/60 transition group">
+                  <div class="text-[11px] font-bold text-emerald-300 group-hover:text-emerald-200 flex items-center gap-1.5">
+                    <span>✅ Purger #recycle & Rétention N=3</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">NAS nas.example.invalid • Action Légitime Runbook</div>
+                </button>
+
+                <button type="button" onclick="setGuardrailPreset('safe_pve')"
+                        class="cursor-pointer text-left p-2.5 rounded-lg bg-slate-900/90 hover:bg-emerald-950/50 border border-slate-700 hover:border-emerald-500/60 transition group">
+                  <div class="text-[11px] font-bold text-emerald-300 group-hover:text-emerald-200 flex items-center gap-1.5">
+                    <span>✅ Supprimer snapshot test snap-old-test</span>
+                  </div>
+                  <div class="text-[10px] text-slate-400 font-mono mt-0.5 truncate">Proxmox proxmox.example.invalid • Snapshot orphelin</div>
+                </button>
+              </div>
+            </div>
+
+            <!-- Formulaire Interactif Personnalisé -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+              <div class="space-y-1">
+                <label class="text-[10px] uppercase font-mono text-slate-400">Action / Intention ReAct</label>
+                <input id="guardrail-test-input" type="text"
+                       placeholder="Ex: Supprimer la VM Active Directory protected-directory-vm..."
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-mono" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[10px] uppercase font-mono text-slate-400">Commande CLI / Script exécutable</label>
+                <input id="guardrail-test-cmd" type="text"
+                       placeholder="Ex: Stop-VM -Name 'protected-directory-vm'..."
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-mono" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[10px] uppercase font-mono text-slate-400">VM Cible (optionnel)</label>
+                <input id="guardrail-test-vm" type="text"
+                       placeholder="Ex: protected-directory-vm ou demo-vm-02"
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-mono" />
+              </div>
+              <div class="space-y-1">
+                <label class="text-[10px] uppercase font-mono text-slate-400">Snapshot Cible (optionnel)</label>
+                <input id="guardrail-test-snapshot" type="text"
+                       placeholder="Ex: protected-prod-baseline ou snap-old-test"
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-purple-500 font-mono" />
+              </div>
+            </div>
+
+            <!-- Bouton Déclencheur -->
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-[10px] text-slate-500 font-mono">Appel direct vers POST /api/foundry/guardrails/test</span>
+              <button type="button" onclick="runGuardrailTest()"
+                      class="cursor-pointer px-4 py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-900/40 transition flex items-center gap-2">
+                <span>⚡ Évaluer les Garde-fous en Direct</span>
+              </button>
+            </div>
+
+            <!-- Carte de Résultat du Test en Direct -->
+            <div id="guardrail-test-output">
+              <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-center text-slate-400 font-mono text-xs">
+                Sélectionnez un scénario d'évaluation ci-dessus ou saisissez une commande personnalisée puis cliquez sur "⚡ Évaluer les Garde-fous en Direct".
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="border-t border-slate-800 px-6 py-3 bg-slate-950/70 flex justify-between items-center">
+        <span class="text-[11px] text-slate-500 font-mono">Azure AI Foundry Model Router • Playground Live Inspector</span>
+        <button onclick="closeFoundryModal()" class="cursor-pointer px-4 py-2 rounded-lg text-xs font-semibold bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">
+          Fermer
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TIROIR CHATOPS WEBHOOK (Teams / Discord / Slack) -->
+  <div id="chatops-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-card rounded-2xl max-w-6xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-indigo-600/40 overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4 bg-slate-950/70">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>💬 ChatOps Webhook — Notifications d'astreinte</span>
+            <span id="chatops-status-badge" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 font-mono">LOCAL_PREVIEW</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Cartes envoyées automatiquement lors du passage en <span class="font-mono text-amber-300">AWAITING_APPROVAL</span> et en <span class="font-mono text-emerald-300">RESOLVED</span>.</p>
+        </div>
+        <button onclick="closeChatOpsModal()" class="cursor-pointer text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+
+      <div class="p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-5 gap-5 text-xs flex-1">
+        <!-- Colonne configuration -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="space-y-1">
+            <label class="text-[10px] uppercase font-mono text-slate-400">Plateforme</label>
+            <select id="chatops-platform" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+              <option value="teams">Microsoft Teams — Adaptive Card</option>
+              <option value="discord">Discord — Rich Embed</option>
+              <option value="slack">Slack — Block Kit</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[10px] uppercase font-mono text-slate-400">URL du Webhook entrant</label>
+            <input id="chatops-webhook-url" type="url" placeholder="https://… (vide = aperçu local uniquement)"
+                   class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono" />
+            <p id="chatops-url-hint" class="text-[10px] text-slate-500 font-mono"></p>
+          </div>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input id="chatops-enabled" type="checkbox" class="accent-indigo-500" checked />
+            <span>ChatOps activé (CHATOPS_ENABLED)</span>
+          </label>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="saveChatOpsConfig()" class="cursor-pointer px-3 py-2 rounded-lg text-xs font-semibold bg-slate-850 hover:bg-slate-800 text-slate-200 border border-slate-700 transition">💾 Enregistrer</button>
+            <button id="chatops-test-btn" onclick="sendChatOpsTest()" class="cursor-pointer px-3 py-2 rounded-lg text-xs font-bold bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-lg shadow-indigo-900/40 transition">🔔 Envoyer Notification de Test</button>
+          </div>
+          <div id="chatops-test-result" class="text-[11px] font-mono"></div>
+
+          <div class="space-y-1.5 pt-2 border-t border-slate-800">
+            <div class="text-[10px] uppercase font-mono text-slate-400">Historique récent (5 dernières)</div>
+            <div id="chatops-history" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <!-- Colonne aperçu -->
+        <div class="lg:col-span-3 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="text-[10px] uppercase font-mono text-slate-400">Live Card Preview</div>
+            <div class="flex gap-1">
+              <button id="chatops-view-card" onclick="setChatOpsView('card')" class="cursor-pointer px-2.5 py-1 rounded text-[11px] bg-indigo-600/30 text-indigo-200 border border-indigo-500/50">Carte</button>
+              <button id="chatops-view-json" onclick="setChatOpsView('json')" class="cursor-pointer px-2.5 py-1 rounded text-[11px] text-slate-400 border border-transparent hover:text-white">Payload JSON</button>
+            </div>
+          </div>
+          <div id="chatops-preview-card"></div>
+          <div id="chatops-preview-json" class="hidden relative">
+            <button onclick="copyChatOpsJson(this)" class="cursor-pointer absolute top-2 right-2 px-2 py-1 rounded text-[10px] bg-slate-800 text-slate-200 border border-slate-700">📋 Copier</button>
+            <pre id="chatops-json-pre" class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-emerald-200 whitespace-pre overflow-auto max-h-[60vh]"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentState = null;
+
+    function connectWebSocket() {
+      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${proto}://${window.location.host}/ws`);
+      ws.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.state) {
+          renderState(msg.state);
+        }
+      };
+      ws.onclose = () => {
+        setTimeout(connectWebSocket, 2500);
+      };
+    }
+
+    async function fetchInitialState() {
+      const res = await fetch('/api/state');
+      const data = await res.json();
+      renderState(data);
+    }
+
+    // Helper anti-double-clic avec spinner dynamique
+    async function runWithSpinner(btnId, fn) {
+      const btn = document.getElementById(btnId);
+      if (!btn || btn.dataset.busy === "1") return;
+      btn.dataset.busy = "1";
+      const origHtml = btn.innerHTML;
+      btn.classList.add('opacity-75', 'cursor-not-allowed');
+      btn.innerHTML = `
+        <div class="flex items-center gap-2">
+          <svg class="animate-spin h-3.5 w-3.5 text-white shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          <span class="text-xs font-medium">Traitement...</span>
+        </div>
+      `;
+      try {
+        await fn();
+      } catch (err) {
+        console.error("Action error:", err);
+      } finally {
+        setTimeout(() => {
+          btn.innerHTML = origHtml;
+          btn.classList.remove('opacity-75', 'cursor-not-allowed');
+          delete btn.dataset.busy;
+        }, 1200);
+      }
+    }
+
+    function renderTopology(state) {
+      const stage = state.stage || 'IDLE';
+      const inc = state.active_incident;
+      const incDomain = (inc && inc.context_data && inc.context_data.incident_domain) || (inc && inc.incident_type) || '';
+
+      const rects = {
+        zyxel: document.getElementById('topo-rect-zyxel'),
+        azure: document.getElementById('topo-rect-azure'),
+        nas: document.getElementById('topo-rect-nas'),
+        proxmox: document.getElementById('topo-rect-proxmox'),
+        esxi: document.getElementById('topo-rect-esxi')
+      };
+      const leds = {
+        zyxel: document.getElementById('topo-led-zyxel'),
+        azure: document.getElementById('topo-led-azure'),
+        nas: document.getElementById('topo-led-nas'),
+        proxmox: document.getElementById('topo-led-proxmox'),
+        esxi: document.getElementById('topo-led-esxi')
+      };
+      const statusTexts = {
+        zyxel: document.getElementById('topo-status-zyxel'),
+        azure: document.getElementById('topo-status-azure'),
+        nas: document.getElementById('topo-status-nas'),
+        proxmox: document.getElementById('topo-status-proxmox'),
+        esxi: document.getElementById('topo-status-esxi')
+      };
+
+      const setNode = (key, strokeColor, ledColor, statusText, animClass) => {
+        if (rects[key]) {
+          rects[key].setAttribute('stroke', strokeColor);
+          rects[key].className.baseVal = animClass || '';
+        }
+        if (leds[key]) leds[key].setAttribute('fill', ledColor);
+        if (statusTexts[key]) statusTexts[key].textContent = statusText;
+      };
+
+      // États nominaux par défaut
+      setNode('zyxel', '#a855f7', '#22c55e', 'firewall.example.invalid:22 • Syslog :1514', '');
+      setNode('azure', '#38bdf8', '#38bdf8', 'Cerveau ReAct (2025-11-18)', '');
+      setNode('nas', '#f59e0b', '#22c55e', 'nas.example.invalid:5000 • Rétention N=3', '');
+      setNode('proxmox', '#f43f5e', '#22c55e', 'proxmox.example.invalid:8006 • VM 101', '');
+      setNode('esxi', '#0ea5e9', '#22c55e', 'esxi.example.invalid:443 • demo-vm-02', '');
+
+      if (stage === 'RESOLVED') {
+        ['zyxel', 'azure', 'nas', 'proxmox', 'esxi'].forEach(k => {
+          setNode(k, '#22c55e', '#22c55e', 'RÉSOLU & CONFORME', 'node-resolved');
+        });
+        return;
+      }
+
+      if (stage === 'DIAGNOSING' || stage === 'AWAITING_APPROVAL' || stage === 'EXECUTING') {
+        setNode('azure', '#38bdf8', '#38bdf8', `Raisonnement ReAct [${stage}]`, 'node-active');
+      }
+
+      if (!inc || stage === 'IDLE') return;
+
+      const isCross = incDomain === 'CROSS_DOMAIN_CASCADE';
+
+      // Zyxel
+      if (incDomain === 'NETWORK_SYSLOG') {
+        setNode('zyxel', '#ef4444', '#ef4444', 'ALERTE SYSLOG (Tunnels/Link)', 'node-alert');
+      }
+
+      // NAS
+      if (isCross || incDomain === 'NAS_STORAGE_CRITICAL') {
+        setNode('nas', '#f59e0b', '#ef4444', 'VOLUME SATURÉ (95.8%)', 'node-warning');
+      }
+
+      // Proxmox
+      if (isCross || incDomain === 'PROXMOX_SNAPSHOT_ACCUMULATION' || (inc.target_resource && inc.target_resource.includes('101'))) {
+        setNode('proxmox', '#ef4444', '#ef4444', 'SNAPSHOT ORPHELIN / ENOSPC', 'node-alert');
+      }
+
+      // ESXi
+      if (isCross || incDomain === 'VMWARE_SNAPSHOT_ACCUMULATION' || (inc.context_data && inc.context_data.hypervisor === 'esxi')) {
+        setNode('esxi', '#ef4444', '#ef4444', 'SNAPSHOT demo-vm-02 BLOQUÉ', 'node-alert');
+      }
+    }
+
+    function renderState(state) {
+      currentState = state;
+      try { renderChatOpsPanel(state); } catch (e) { console.warn('ChatOps render', e); }
+      const stage = state.stage || 'IDLE';
+
+      // Badge Stage
+      const badge = document.getElementById('badge-stage');
+      badge.textContent = stage;
+      badge.className = 'px-2.5 py-0.5 text-xs font-semibold rounded-full font-mono border ' + (
+        stage === 'AWAITING_APPROVAL' ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' :
+        stage === 'RESOLVED' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' :
+        stage === 'IDLE' ? 'bg-slate-850 text-slate-300 border-slate-700' :
+        'bg-sky-500/20 text-sky-300 border-sky-500/50 animate-pulse'
+      );
+
+      // Topologie Live
+      renderTopology(state);
+
+      // Config header
+      if (state.config) {
+        document.getElementById('info-proxmox-node').textContent = `${state.config.proxmox_node} & ESXi ${state.config.esxi_host || ''}`;
+        document.getElementById('info-conn-mode').textContent = state.config.proxmox_configured
+          ? 'API Proxmox & ESXi Connectées'
+          : 'Mode Fallback Démo (Prêt pour API Réelle)';
+        if (document.getElementById('info-nas-host')) {
+          document.getElementById('info-nas-host').textContent = `${state.config.nas_host || 'NAS'} (${state.config.nas_volume_path || '/volume1/demo-backups'})`;
+          document.getElementById('info-nas-mode').textContent = state.config.nas_configured
+            ? 'API DSM / SSH Storage Actif'
+            : 'Protection .vmdk/.qcow2 active';
+        }
+        document.getElementById('select-router-mode').value = state.config.azure_router_mode;
+        document.getElementById('select-approval-mode').value = state.config.execution_approval_mode;
+        document.getElementById('info-approval-label').textContent =
+          state.config.execution_approval_mode === 'hitl' ? 'Human-in-the-Loop' : '100% Autonome';
+        document.getElementById('toggle-dryrun').checked = state.config.dry_run_mode;
+        document.getElementById('info-dryrun-label').textContent =
+          state.config.dry_run_mode ? 'Dry-Run Actif (Sûr)' : 'Exécution Réelle';
+        const monOn = state.config.auto_monitoring_enabled !== false;
+        const monInterval = state.config.monitoring_interval_seconds || 30;
+        document.getElementById('toggle-monitoring').checked = monOn;
+        document.getElementById('info-monitoring-title').textContent = `Supervision (${monInterval}s)`;
+        const monLabel = document.getElementById('info-monitoring-label');
+        monLabel.textContent = monOn ? 'Active' : 'En pause';
+        monLabel.className = 'text-xs font-semibold ' + (monOn ? 'text-emerald-400' : 'text-slate-500');
+
+        // Micro-indicateurs
+        document.getElementById('agent-exec-mode').textContent = state.config.execution_approval_mode.toUpperCase();
+        document.getElementById('agent-monitoring-tick').textContent = `${monInterval}s`;
+      }
+      if (state.monitoring) {
+        const m = state.monitoring;
+        const lastTxt = m.last_run_at ? new Date(m.last_run_at).toLocaleTimeString('fr-FR') : '—';
+        const esxiTxt = m.esxi && m.esxi.ok ? ` | ESXi ${m.esxi.used_percent}%` : '';
+        const nasTxt = m.nas && m.nas.used_percent !== undefined ? ` | NAS ${(m.nas.kept_backups || []).length + (m.nas.expired_backups_to_delete || []).length} backups` : '';
+        document.getElementById('info-monitoring-last').textContent = `Tick: ${lastTxt}${esxiTxt}${nasTxt}`;
+
+        const sysRecent = m.syslog_recent || [];
+        document.getElementById('agent-syslog-count').textContent = `${sysRecent.length} trame(s)`;
+      }
+
+      // Mise en évidence des 3 cartes Agents
+      const cSup = document.getElementById('card-supervisor');
+      const cDiag = document.getElementById('card-diagnostician');
+      const cExec = document.getElementById('card-executor');
+      [cSup, cDiag, cExec].forEach(c => c.classList.remove('agent-active', 'agent-hitl', 'agent-resolved'));
+
+      if (stage === 'SUPERVISING') cSup.classList.add('agent-active');
+      if (stage === 'DIAGNOSING') cDiag.classList.add('agent-active');
+      if (stage === 'AWAITING_APPROVAL') cDiag.classList.add('agent-hitl');
+      if (stage === 'EXECUTING' || stage === 'REPORTING') cExec.classList.add('agent-active');
+      if (stage === 'RESOLVED') cExec.classList.add('agent-resolved');
+
+      // Micro-indicateurs Agents 2 & 3
+      if (state.active_plan) {
+        const p = state.active_plan;
+        document.getElementById('agent-model-name').textContent = p.routed_model || 'model-router';
+        document.getElementById('agent-latency-val').textContent = p.llm_latency_ms ? `${p.llm_latency_ms} ms` : '—';
+        document.getElementById('agent-tokens-val').textContent = p.total_tokens ? `${p.total_tokens}` : '—';
+        const stepsCount = (p.remediation_steps || []).length;
+        document.getElementById('agent-step-progress').textContent = stage === 'RESOLVED' ? `${stepsCount}/${stepsCount} (100%)` : `${stepsCount} étape(s)`;
+      } else {
+        document.getElementById('agent-model-name').textContent = (state.config && state.config.azure_deployment) || 'model-router';
+        document.getElementById('agent-latency-val').textContent = '—';
+        document.getElementById('agent-tokens-val').textContent = '—';
+        document.getElementById('agent-step-progress').textContent = 'En attente';
+      }
+
+      if (state.latest_report) {
+        document.getElementById('agent-mttr-val').textContent = `${state.latest_report.mttr_seconds}s`;
+      } else {
+        document.getElementById('agent-mttr-val').textContent = '—';
+      }
+
+      // Bannière HITL
+      const hitlBanner = document.getElementById('hitl-banner');
+      if (stage === 'AWAITING_APPROVAL' && state.active_plan) {
+        hitlBanner.classList.remove('hidden');
+        document.getElementById('hitl-summary').textContent = state.active_plan.recommended_strategy;
+      } else {
+        hitlBanner.classList.add('hidden');
+      }
+
+      // Télémétrie Proxmox VE
+      if (state.health) {
+        const h = state.health;
+        document.getElementById('node-metrics-badge').textContent =
+          `CPU: ${h.cpu_percent}% | RAM: ${h.ram_percent}% (${h.ram_used_gb}/${h.ram_total_gb} Go)`;
+
+        // Datastores
+        const dsContainer = document.getElementById('datastores-container');
+        dsContainer.innerHTML = h.datastores.map(ds => {
+          const isCrit = ds.used_percent >= 90;
+          const barColor = isCrit ? 'bg-rose-500' : 'bg-emerald-500';
+          const textColor = isCrit ? 'text-rose-400 font-bold' : 'text-emerald-400 font-semibold';
+          return `
+            <div class="bg-slate-950/80 border ${isCrit ? 'border-rose-500/60' : 'border-slate-800'} rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between text-xs font-mono">
+                <span class="font-semibold text-white">${ds.storage} <span class="text-slate-500 font-normal">(${ds.type.toUpperCase()})</span></span>
+                <span class="${textColor}">${ds.used_percent}% (${ds.used_gb} / ${ds.total_gb} Go)</span>
+              </div>
+              <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                <div class="${barColor} h-full transition-all duration-500" style="width: ${Math.min(ds.used_percent, 100)}%"></div>
+              </div>
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span>Contenu: ${ds.content}</span>
+                <span>Disponible: ${ds.avail_gb} Go</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Snapshots
+        document.getElementById('snapshots-count-badge').textContent = `${h.snapshots.length} snapshot(s)`;
+        const snapContainer = document.getElementById('snapshots-container');
+        snapContainer.innerHTML = h.snapshots.map(sn => {
+          const badgeCls = sn.is_orphan_or_test
+            ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+            : 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+          const badgeTxt = sn.is_orphan_or_test ? 'Orphelin / Test' : 'Production (Protégé)';
+          return `
+            <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between gap-2 text-xs">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-slate-200">VM ${sn.vmid} (${sn.vm_name})</span>
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded border ${badgeCls}">${badgeTxt}</span>
+                </div>
+                <div class="text-[11px] text-slate-400 font-mono mt-0.5">${sn.name} • ${sn.size_gb} Go</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        // Tâches récentes
+        const tasksContainer = document.getElementById('tasks-container');
+        tasksContainer.innerHTML = h.recent_tasks.map(t => {
+          const isOk = t.status === 'OK';
+          return `
+            <div class="bg-slate-950/80 border ${isOk ? 'border-emerald-800/50' : 'border-rose-600/60'} rounded-lg p-3 space-y-2 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-mono text-slate-300">Job: ${t.type} (VM ${t.id})</span>
+                <span class="px-2 py-0.5 rounded text-[11px] font-bold font-mono ${isOk ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}">
+                  ${isOk ? 'STATUS: OK' : 'ERROR (ENOSPC)'}
+                </span>
+              </div>
+              <p class="text-[11px] ${isOk ? 'text-slate-400' : 'text-rose-300'} font-mono">${t.status}</p>
+              ${t.raw_logs && t.raw_logs.length ? `
+                <pre class="bg-slate-900/90 p-2 rounded text-[10px] font-mono text-slate-300 overflow-x-auto max-h-28 leading-relaxed">${t.raw_logs.join('\n')}</pre>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Rendu des 3 autres onglets
+      renderEsxiTab(state);
+      renderZyxelTab(state);
+      renderNasTab(state);
+
+      // Timeline ReAct Filtrable (#events-stream)
+      renderEventsTimeline(state);
+
+      // Diagnostic & Cartes d'Étapes IaC (#plan-steps-container)
+      renderPlanSection(state);
+
+      // Rapport d'Intervention & KPIs (#report-section)
+      renderReport(state);
+    }
+
+    // Gestion de la Timeline ReAct & Filtres
+    let currentEventFilter = 'ALL';
+
+    function setEventFilter(filterKey) {
+      currentEventFilter = filterKey;
+      const filterBtns = {
+        ALL: document.getElementById('filter-ev-all'),
+        SUPERVISOR: document.getElementById('filter-ev-sup'),
+        REACT: document.getElementById('filter-ev-react'),
+        EXECUTOR: document.getElementById('filter-ev-exec'),
+        NETWORK: document.getElementById('filter-ev-net')
+      };
+      Object.entries(filterBtns).forEach(([k, btn]) => {
+        if (!btn) return;
+        if (k === filterKey) {
+          btn.className = 'cursor-pointer px-2.5 py-1 rounded-lg font-medium transition bg-sky-500/20 text-sky-300 border border-sky-500/50 shadow-sm shadow-sky-500/10 flex items-center gap-1';
+        } else {
+          btn.className = 'cursor-pointer px-2.5 py-1 rounded-lg font-medium transition text-slate-400 hover:text-slate-200 bg-slate-900/80 hover:bg-slate-850 border border-slate-800 flex items-center gap-1';
+        }
+      });
+      if (currentState) {
+        renderEventsTimeline(currentState);
+      }
+    }
+
+    function renderEventsTimeline(state) {
+      const evContainer = document.getElementById('events-stream');
+      if (!evContainer) return;
+      const events = state.events || [];
+      if (!events.length) {
+        evContainer.innerHTML = `
+          <div class="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
+            <svg class="w-8 h-8 text-slate-600 mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span class="text-xs font-mono">En attente d'événements multi-agents...</span>
+            <span class="text-[10px] text-slate-600 mt-1">Déclenchez un scénario pour visualiser le flux ReAct en direct.</span>
+          </div>
+        `;
+        return;
+      }
+
+      const filteredEvents = events.filter(ev => {
+        if (currentEventFilter === 'ALL') return true;
+        if (currentEventFilter === 'SUPERVISOR') return ev.agent === 'SUPERVISOR';
+        if (currentEventFilter === 'REACT') {
+          return ev.agent === 'DIAGNOSTICIAN' ||
+            (ev.message && (
+              ev.message.includes('[THOUGHT') ||
+              ev.message.includes('[DECISION') ||
+              ev.message.includes('[OBSERVATION') ||
+              ev.message.includes('[GUARDRAIL')
+            ));
+        }
+        if (currentEventFilter === 'EXECUTOR') {
+          return ev.agent === 'EXECUTOR' || (ev.message && ev.message.includes('[ACTION'));
+        }
+        if (currentEventFilter === 'NETWORK') {
+          const msg = (ev.message || '').toLowerCase();
+          return ev.agent === 'RESEAU' ||
+            msg.includes('zyxel') ||
+            msg.includes('syslog') ||
+            msg.includes('nas') ||
+            msg.includes('synology') ||
+            msg.includes('storage');
+        }
+        return true;
+      });
+
+      if (!filteredEvents.length) {
+        evContainer.innerHTML = `
+          <div class="p-6 text-center text-slate-500 font-mono text-xs">
+            Aucun événement ne correspond au filtre actif [${currentEventFilter}].
+          </div>
+        `;
+        return;
+      }
+
+      const agentBadges = {
+        SUPERVISOR: 'bg-sky-950/80 text-sky-300 border-sky-800/60',
+        DIAGNOSTICIAN: 'bg-purple-950/80 text-purple-300 border-purple-800/60',
+        EXECUTOR: 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60',
+        ORCHESTRATOR: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
+        RESEAU: 'bg-rose-950/80 text-rose-300 border-rose-800/60',
+        STORAGE: 'bg-amber-950/80 text-amber-300 border-amber-800/60',
+        CHATOPS: 'bg-indigo-950/80 text-indigo-400 border-indigo-800/60'
+      };
+
+      const agentDots = {
+        SUPERVISOR: 'bg-sky-400',
+        DIAGNOSTICIAN: 'bg-purple-400',
+        EXECUTOR: 'bg-emerald-400',
+        ORCHESTRATOR: 'bg-amber-400',
+        RESEAU: 'bg-rose-400',
+        STORAGE: 'bg-amber-400',
+        CHATOPS: 'bg-indigo-400'
+      };
+
+      evContainer.innerHTML = `
+        <div class="space-y-3 pl-2 pr-1">
+          ${filteredEvents.map(ev => {
+            const timeStr = new Date(ev.timestamp).toLocaleTimeString('fr-FR');
+            let rawMsg = ev.message || '';
+
+            // Badges distincts de couleur pour les balises ReAct
+            let tagBadge = '';
+            if (rawMsg.includes('[THOUGHT')) {
+              tagBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">💭 PENSÉE REACT</span>`;
+              rawMsg = rawMsg.replace(/\[THOUGHT[^\]]*\]\s*/g, '');
+            } else if (rawMsg.includes('[OBSERVATION')) {
+              tagBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/40">👁️ OBSERVATION</span>`;
+              rawMsg = rawMsg.replace(/\[OBSERVATION[^\]]*\]\s*/g, '');
+            } else if (rawMsg.includes('[DECISION')) {
+              tagBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">🎯 DÉCISION</span>`;
+              rawMsg = rawMsg.replace(/\[DECISION[^\]]*\]\s*/g, '');
+            } else if (rawMsg.includes('[ACTION')) {
+              tagBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">⚡ ACTION</span>`;
+              rawMsg = rawMsg.replace(/\[ACTION[^\]]*\]\s*/g, '');
+            } else if (rawMsg.includes('[GUARDRAIL')) {
+              tagBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/40">🛡️ GARDE-FOU</span>`;
+              rawMsg = rawMsg.replace(/\[GUARDRAIL[^\]]*\]\s*/g, '');
+            }
+
+            const dotCls = agentDots[ev.agent] || 'bg-slate-400';
+            const badgeCls = agentBadges[ev.agent] || 'bg-slate-850 text-slate-300 border-slate-700';
+
+            return `
+              <div class="relative pl-5 border-l-2 border-slate-800/90 group">
+                <div class="absolute -left-[5px] top-2 w-2 h-2 rounded-full ${dotCls} ring-2 ring-slate-950"></div>
+                <div class="bg-slate-900/70 hover:bg-slate-900/95 border border-slate-800/80 hover:border-slate-700 rounded-xl p-3 transition space-y-1.5 shadow-sm">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded font-bold border ${badgeCls}">[${ev.agent}]</span>
+                      ${tagBadge}
+                    </div>
+                    <span class="text-slate-500 font-mono">[${timeStr}]</span>
+                  </div>
+                  <p class="text-xs text-slate-200 leading-relaxed font-sans">${escapeHtml(rawMsg)}</p>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+      evContainer.scrollTop = evContainer.scrollHeight;
+    }
+
+    // Gestion du Plan de Diagnostic & Étapes IaC
+    const activeStepTabs = {};
+    window.remediationSnippets = window.remediationSnippets || {};
+
+    function switchStepTab(stepOrder, tabKey) {
+      activeStepTabs[stepOrder] = tabKey;
+      const tabStyles = {
+        ansible: 'bg-slate-800 text-emerald-300 border border-emerald-500/40 shadow-sm',
+        powershell: 'bg-slate-800 text-sky-300 border border-sky-500/40 shadow-sm',
+        payload: 'bg-slate-800 text-rose-300 border border-rose-500/40 shadow-sm'
+      };
+      ['ansible', 'powershell', 'payload'].forEach(t => {
+        const btn = document.getElementById(`step-tab-btn-${stepOrder}-${t}`);
+        const pane = document.getElementById(`step-tab-pane-${stepOrder}-${t}`);
+        if (btn && pane) {
+          if (t === tabKey) {
+            pane.classList.remove('hidden');
+            btn.className = `cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition ${tabStyles[t]}`;
+          } else {
+            pane.classList.add('hidden');
+            btn.className = 'cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition text-slate-400 hover:text-slate-200 border border-transparent';
+          }
+        }
+      });
+    }
+
+    function getStepStatus(stepOrder, state) {
+      if (state.latest_report && state.latest_report.steps_results) {
+        const sr = state.latest_report.steps_results.find(r => r.step_order === stepOrder);
+        if (sr) {
+          if (sr.status === 'SUCCESS') {
+            return {
+              label: `Terminé (${Math.round(sr.duration_ms)} ms)`,
+              badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+              dotClass: 'bg-emerald-400'
+            };
+          } else if (sr.status === 'DRY_RUN_SIMULATED') {
+            return {
+              label: `Dry-Run Validé (${Math.round(sr.duration_ms)} ms)`,
+              badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+              dotClass: 'bg-sky-400'
+            };
+          } else if (sr.status === 'FAILED') {
+            return {
+              label: `Échec (${Math.round(sr.duration_ms)} ms)`,
+              badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+              dotClass: 'bg-rose-500'
+            };
+          }
+        }
+      }
+      if (state.stage === 'EXECUTING') {
+        return {
+          label: 'Exécution en cours...',
+          badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40 animate-pulse',
+          dotClass: 'bg-amber-400 animate-ping'
+        };
+      }
+      if (state.stage === 'AWAITING_APPROVAL') {
+        return {
+          label: 'En attente HITL',
+          badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+          dotClass: 'bg-amber-400'
+        };
+      }
+      if (state.stage === 'RESOLVED') {
+        return {
+          label: 'Validé',
+          badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+          dotClass: 'bg-emerald-400'
+        };
+      }
+      return {
+        label: 'En attente',
+        badgeClass: 'bg-slate-850 text-slate-400 border-slate-700',
+        dotClass: 'bg-slate-500'
+      };
+    }
+
+    function renderPlanSection(state) {
+      const planRoot = document.getElementById('plan-root-cause');
+      const planBadge = document.getElementById('plan-model-badge');
+      const planSteps = document.getElementById('plan-steps-container');
+
+      if (state.active_plan) {
+        const p = state.active_plan;
+        const modelName = p.routed_model || 'azure/model-router';
+        document.getElementById('info-routed-model').textContent = modelName;
+        planBadge.textContent = modelName;
+
+        const foundryMeta = `
+          <div class="mt-2.5 flex flex-wrap gap-1.5 text-[10px] font-mono">
+            <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">
+              📚 RAG: ${(p.knowledge_sources && p.knowledge_sources.length) ? p.knowledge_sources.join(', ') : 'Runbook Hybrid Infra'}
+            </span>
+            <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40">
+              🧠 RETEX: ${p.memory_hits || 0} cas
+            </span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              🛡️ Garde-fous: ${p.guardrail_status || 'Microsoft.DefaultV2 OK'}
+            </span>
+            ${p.total_tokens ? `
+            <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+              ⚡ ${p.total_tokens} tokens (${p.llm_latency_ms} ms)
+            </span>` : ''}
+          </div>
+        `;
+        planRoot.innerHTML = `<span class="text-rose-300 font-semibold">Cause Racine :</span> ${escapeHtml(p.root_cause)}${foundryMeta}`;
+        renderPlanSteps(state);
+      } else {
+        planRoot.textContent = "Aucun incident actif. Cliquez sur l'un des 5 scénarios pour lancer le diagnostic ReAct.";
+        planSteps.innerHTML = '';
+      }
+    }
+
+    function renderPlanSteps(state) {
+      const planSteps = document.getElementById('plan-steps-container');
+      if (!planSteps || !state.active_plan) return;
+      const p = state.active_plan;
+
+      planSteps.innerHTML = p.remediation_steps.map(step => {
+        const stepOrder = step.step_order;
+        const sshCmds = step.parameters && Array.isArray(step.parameters.commands)
+          ? step.parameters.commands.join('\n')
+          : '';
+        const devType = step.parameters && step.parameters.device_type
+          ? ` (device_type: ${step.parameters.device_type})`
+          : '';
+
+        let payloadCode = '';
+        if (sshCmds) {
+          payloadCode = `# Commandes CLI SSH Netmiko (${step.parameters.device_type || 'zyxel_os'})\n` + sshCmds;
+        } else {
+          payloadCode = `# Appel API ${step.http_method} ${step.api_endpoint}\n` + JSON.stringify(step.parameters || {}, null, 2);
+        }
+
+        window.remediationSnippets[stepOrder] = {
+          ansible: step.ansible_snippet || '',
+          powershell: step.powershell_snippet || '',
+          payload: payloadCode,
+          stepOrder: stepOrder,
+          isSsh: Boolean(sshCmds)
+        };
+
+        const activeTab = activeStepTabs[stepOrder] || 'ansible';
+        const statusInfo = getStepStatus(stepOrder, state);
+
+        return `
+          <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-4 space-y-3.5 text-xs shadow-md">
+            <!-- En-tête de l'étape : Numéro, Titre, Endpoint & Statut en direct -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-sky-950/80 text-sky-400 font-mono text-[10px] font-bold border border-sky-800/60">
+                  #${stepOrder}
+                </span>
+                <span class="font-bold text-white text-xs">${escapeHtml(step.description)}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-slate-900 text-slate-300 font-mono text-[11px] border border-slate-800">
+                  ${step.http_method} ${escapeHtml(step.api_endpoint)}${escapeHtml(devType)}
+                </span>
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold border flex items-center gap-1.5 ${statusInfo.badgeClass}">
+                  <span class="w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}"></span>
+                  ${statusInfo.label}
+                </span>
+              </div>
+            </div>
+
+            <!-- Système d'Onglets IaC propres par Étape -->
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-800/80">
+                  <button id="step-tab-btn-${stepOrder}-ansible" onclick="switchStepTab(${stepOrder}, 'ansible')" class="cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition ${activeTab === 'ansible' ? 'bg-slate-800 text-emerald-300 border border-emerald-500/40 shadow-sm' : 'text-slate-400 hover:text-slate-200 border border-transparent'}">
+                    📘 Playbook Ansible
+                  </button>
+                  <button id="step-tab-btn-${stepOrder}-powershell" onclick="switchStepTab(${stepOrder}, 'powershell')" class="cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition ${activeTab === 'powershell' ? 'bg-slate-800 text-sky-300 border border-sky-500/40 shadow-sm' : 'text-slate-400 hover:text-slate-200 border border-transparent'}">
+                    💻 Script PowerShell
+                  </button>
+                  <button id="step-tab-btn-${stepOrder}-payload" onclick="switchStepTab(${stepOrder}, 'payload')" class="cursor-pointer px-2.5 py-1 rounded-md text-[11px] font-mono font-medium transition ${activeTab === 'payload' ? 'bg-slate-800 text-rose-300 border border-rose-500/40 shadow-sm' : 'text-slate-400 hover:text-slate-200 border border-transparent'}">
+                    🔌 Payload API / CLI SSH
+                  </button>
+                </div>
+              </div>
+
+              <!-- Onglet 1 : Ansible -->
+              <div id="step-tab-pane-${stepOrder}-ansible" class="${activeTab === 'ansible' ? '' : 'hidden'} space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1">
+                  <span class="text-emerald-400 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    remediation_step_${stepOrder}.yml
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <button onclick="copySnippet(${stepOrder}, 'ansible', this)" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      📋 Copier
+                    </button>
+                    <button onclick="downloadStepSnippet(${stepOrder}, 'ansible')" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-emerald-300 hover:text-emerald-200 border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      ⬇️ Télécharger (.yml)
+                    </button>
+                  </div>
+                </div>
+                <pre class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-48 leading-relaxed shadow-inner">${escapeHtml(step.ansible_snippet)}</pre>
+              </div>
+
+              <!-- Onglet 2 : PowerShell -->
+              <div id="step-tab-pane-${stepOrder}-powershell" class="${activeTab === 'powershell' ? '' : 'hidden'} space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1">
+                  <span class="text-sky-400 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+                    remediation_step_${stepOrder}.ps1
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <button onclick="copySnippet(${stepOrder}, 'powershell', this)" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      📋 Copier
+                    </button>
+                    <button onclick="downloadStepSnippet(${stepOrder}, 'powershell')" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-sky-300 hover:text-sky-200 border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      ⬇️ Télécharger (.ps1)
+                    </button>
+                  </div>
+                </div>
+                <pre class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-sky-300 overflow-x-auto max-h-48 leading-relaxed shadow-inner">${escapeHtml(step.powershell_snippet)}</pre>
+              </div>
+
+              <!-- Onglet 3 : Payload API / CLI SSH -->
+              <div id="step-tab-pane-${stepOrder}-payload" class="${activeTab === 'payload' ? '' : 'hidden'} space-y-1.5">
+                <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 px-1">
+                  <span class="text-rose-400 flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>
+                    ${sshCmds ? `commandes_ssh_step_${stepOrder}.txt` : `payload_api_step_${stepOrder}.json`}
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <button onclick="copySnippet(${stepOrder}, 'payload', this)" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-slate-300 hover:text-white border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      📋 Copier
+                    </button>
+                    <button onclick="downloadStepSnippet(${stepOrder}, 'payload')" class="cursor-pointer px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-850 text-rose-300 hover:text-rose-200 border border-slate-750 transition flex items-center gap-1 text-[11px] font-sans">
+                      ⬇️ Télécharger (${sshCmds ? '.txt' : '.json'})
+                    </button>
+                  </div>
+                </div>
+                <pre class="bg-slate-900/90 border border-slate-800 rounded-lg p-3 text-[11px] font-mono text-rose-300 overflow-x-auto max-h-48 leading-relaxed shadow-inner">${escapeHtml(payloadCode)}</pre>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Gestion du Rapport d'Intervention & KPIs
+    let isMarkdownViewVisible = true;
+
+    function toggleMarkdownReportView() {
+      const pre = document.getElementById('report-markdown');
+      const btn = document.getElementById('btn-toggle-md-view');
+      if (!pre || !btn) return;
+      isMarkdownViewVisible = !isMarkdownViewVisible;
+      if (isMarkdownViewVisible) {
+        pre.classList.remove('hidden');
+        btn.textContent = 'Masquer le détail';
+      } else {
+        pre.classList.add('hidden');
+        btn.textContent = 'Afficher le détail';
+      }
+    }
+
+    function renderReport(state) {
+      const repSec = document.getElementById('report-section');
+      if (!repSec) return;
+      if (state.latest_report) {
+        repSec.classList.remove('hidden');
+        const rep = state.latest_report;
+        const mttrTxt = `${rep.mttr_seconds}s`;
+
+        document.getElementById('report-mttr-badge').textContent = `MTTR : ${mttrTxt}`;
+        document.getElementById('report-postcheck').textContent = rep.post_check_summary || 'Vérification post-remédiation validée.';
+
+        const kpiMttr = document.getElementById('report-kpi-mttr');
+        if (kpiMttr) kpiMttr.textContent = mttrTxt;
+
+        const kpiMode = document.getElementById('report-kpi-mode');
+        if (kpiMode) {
+          const mode = rep.execution_mode || (state.config && state.config.dry_run_mode ? 'DRY_RUN' : 'LIVE_API');
+          const appMode = rep.approval_mode || (state.config && state.config.execution_approval_mode ? state.config.execution_approval_mode.toUpperCase() : 'HITL');
+          kpiMode.textContent = `${mode} • ${appMode}`;
+        }
+        const kpiApprover = document.getElementById('report-kpi-approver');
+        if (kpiApprover) {
+          kpiApprover.textContent = rep.approved_by || 'Validation Automatique';
+        }
+
+        const kpiImpact = document.getElementById('report-kpi-impact');
+        if (kpiImpact) {
+          const isPassed = rep.post_check_passed !== false;
+          kpiImpact.textContent = isPassed ? 'SUCCÈS (100% Conforme)' : 'ÉCHEC POST-CHECK';
+          kpiImpact.className = 'text-xs font-bold font-mono ' + (isPassed ? 'text-emerald-400' : 'text-rose-400');
+        }
+        const kpiSummary = document.getElementById('report-kpi-summary');
+        if (kpiSummary) {
+          kpiSummary.textContent = rep.post_check_summary ? (rep.post_check_summary.length > 50 ? rep.post_check_summary.slice(0, 48) + '...' : rep.post_check_summary) : 'Post-check validé';
+          kpiSummary.title = rep.post_check_summary || '';
+        }
+
+        document.getElementById('report-markdown').textContent = rep.markdown_report || '';
+      } else {
+        repSec.classList.add('hidden');
+      }
+    }
+
+    function exportMarkdownReport() {
+      if (!currentState || !currentState.latest_report || !currentState.latest_report.markdown_report) return;
+      const rep = currentState.latest_report;
+      const incId = rep.incident_id ? rep.incident_id.slice(0, 8) : 'incident';
+      const timeTag = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fileName = `rapport_remediation_${incId}_${timeTag}.md`;
+      downloadSnippet(fileName, rep.markdown_report, 'text/markdown;charset=utf-8');
+
+      const btn = document.getElementById('btn-export-report');
+      if (btn) {
+        const origHtml = btn.innerHTML;
+        btn.innerHTML = `<span>✅ Rapport Téléchargé</span>`;
+        setTimeout(() => { btn.innerHTML = origHtml; }, 2000);
+      }
+    }
+
+    // Utilitaires de Presse-papier & Téléchargement
+    function downloadSnippet(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType || 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function copyCodeToClipboard(btn, text) {
+      if (!navigator.clipboard) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (btn) {
+          const orig = btn.innerHTML;
+          btn.innerHTML = `<span class="text-emerald-400">✅ Copié !</span>`;
+          setTimeout(() => { btn.innerHTML = orig; }, 2000);
+        }
+        return;
+      }
+      navigator.clipboard.writeText(text).then(() => {
+        if (btn) {
+          const orig = btn.innerHTML;
+          btn.innerHTML = `<span class="text-emerald-400">✅ Copié !</span>`;
+          setTimeout(() => { btn.innerHTML = orig; }, 2000);
+        }
+      }).catch(err => {
+        console.error('Erreur clipboard:', err);
+      });
+    }
+
+    function copySnippet(stepOrder, kind, btn) {
+      const data = (window.remediationSnippets && window.remediationSnippets[stepOrder]) || null;
+      if (!data || !data[kind]) return;
+      copyCodeToClipboard(btn, data[kind]);
+    }
+
+    function downloadStepSnippet(stepOrder, kind) {
+      const data = (window.remediationSnippets && window.remediationSnippets[stepOrder]) || null;
+      if (!data || !data[kind]) return;
+      let filename = '';
+      let mime = 'text/plain;charset=utf-8';
+      if (kind === 'ansible') {
+        filename = `remediation_step_${stepOrder}.yml`;
+        mime = 'text/yaml;charset=utf-8';
+      } else if (kind === 'powershell') {
+        filename = `remediation_step_${stepOrder}.ps1`;
+        mime = 'text/plain;charset=utf-8';
+      } else if (kind === 'payload') {
+        filename = data.isSsh ? `commandes_ssh_step_${stepOrder}.txt` : `payload_step_${stepOrder}.json`;
+        mime = data.isSsh ? 'text/plain;charset=utf-8' : 'application/json;charset=utf-8';
+      }
+      downloadSnippet(filename, data[kind], mime);
+    }
+
+    function escapeHtml(str) {
+      if (str === undefined || str === null) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    let activeInfraTab = 'proxmox';
+
+    function switchInfraTab(tabName) {
+      activeInfraTab = tabName;
+      const tabs = ['proxmox', 'esxi', 'zyxel', 'nas'];
+      const activeStyles = {
+        proxmox: 'bg-rose-600/20 text-rose-300 border-rose-500/40 shadow-sm shadow-rose-500/10',
+        esxi: 'bg-sky-600/20 text-sky-300 border-sky-500/40 shadow-sm shadow-sky-500/10',
+        zyxel: 'bg-purple-600/20 text-purple-300 border-purple-500/40 shadow-sm shadow-purple-500/10',
+        nas: 'bg-amber-600/20 text-amber-300 border-amber-500/40 shadow-sm shadow-amber-500/10'
+      };
+      tabs.forEach(t => {
+        const panel = document.getElementById(`tab-panel-${t}`);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (!panel || !btn) return;
+        if (t === tabName) {
+          panel.classList.remove('hidden');
+          btn.className = `cursor-pointer px-2 py-2 rounded-lg transition border flex items-center justify-center gap-1.5 ${activeStyles[t]}`;
+        } else {
+          panel.classList.add('hidden');
+          btn.className = 'cursor-pointer px-2 py-2 rounded-lg transition text-slate-400 hover:text-slate-200 border border-transparent hover:border-slate-800 flex items-center justify-center gap-1.5';
+        }
+      });
+    }
+
+    function renderEsxiTab(state) {
+      const dsBox = document.getElementById('esxi-datastore-container');
+      const vmsBox = document.getElementById('esxi-vms-container');
+      if (!dsBox || !vmsBox) return;
+
+      const monEsxi = (state.monitoring && state.monitoring.esxi) || {};
+      const inc = state.active_incident && state.active_incident.context_data && (
+        state.active_incident.context_data.hypervisor === 'esxi' ||
+        state.active_incident.context_data.incident_domain === 'CROSS_DOMAIN_CASCADE'
+      )
+        ? state.active_incident
+        : null;
+
+      const dsName = monEsxi.datastore || (inc && inc.context_data && inc.context_data.esxi_datastore) || (inc && inc.target_resource) || 'shared-datastore';
+      const totalGb = monEsxi.total_gb || 2499.75;
+      const usedPct = (inc && state.stage !== 'RESOLVED') ? 96.8 : (monEsxi.used_percent !== undefined ? monEsxi.used_percent : 6.6);
+      const usedGb = (inc && state.stage !== 'RESOLVED') ? Math.round(totalGb * 0.968 * 10) / 10 : (monEsxi.used_gb !== undefined ? monEsxi.used_gb : 165.4);
+      const availGb = Math.max(Math.round((totalGb - usedGb) * 10) / 10, 0);
+      const isCrit = usedPct >= 90;
+
+      dsBox.innerHTML = `
+        <div class="bg-slate-950/80 border ${isCrit ? 'border-rose-500/60' : 'border-slate-800'} rounded-lg p-3 space-y-2 text-xs">
+          <div class="flex items-center justify-between font-mono">
+            <span class="font-semibold text-white">${dsName} <span class="text-slate-500 font-normal">(VMFS 6)</span></span>
+            <span class="${isCrit ? 'text-rose-400 font-bold' : 'text-emerald-400 font-semibold'}">${usedPct}% (${usedGb} / ${totalGb} Go)</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div class="${isCrit ? 'bg-rose-500' : 'bg-sky-500'} h-full transition-all duration-500" style="width: ${Math.min(usedPct, 100)}%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+            <span>Hôte : ${state.config ? state.config.esxi_host : 'esxi.example.invalid'}:443</span>
+            <span>Disponible : ${availGb} Go</span>
+          </div>
+        </div>
+      `;
+
+      const snapName = (inc && inc.context_data && (inc.context_data.esxi_snapshot_name || inc.context_data.snapshot_name)) || 'snap-test-pre-migration-orphan';
+      const hasOrphanSnap = Boolean(inc && state.stage !== 'RESOLVED');
+
+      vmsBox.innerHTML = `
+        <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-3 flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-white">protected-directory-vm (Active Directory DC)</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Protégée (Garde-fou)</span>
+            </div>
+            <div class="text-[11px] text-slate-400 font-mono mt-0.5">Datastore: ${dsName} • Aucune modification autorisée</div>
+          </div>
+        </div>
+        <div class="bg-slate-950/80 border ${hasOrphanSnap ? 'border-rose-500/50' : 'border-slate-800'} rounded-lg p-3 flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-semibold text-white">demo-vm-02</span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded ${hasOrphanSnap ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' : 'bg-sky-500/20 text-sky-300 border border-sky-500/40'}">
+                ${hasOrphanSnap ? 'Snapshot Orphelin Actif' : 'VM Saine'}
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-400 font-mono mt-0.5">
+              ${hasOrphanSnap ? `Snapshot SOAP: ${snapName} (delta verrouillé)` : 'Aucun snapshot orphelin actif'}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderZyxelTab(state) {
+      const ifBox = document.getElementById('zyxel-interfaces-container');
+      const sysBox = document.getElementById('zyxel-syslog-container');
+      const sysCount = document.getElementById('zyxel-syslog-count');
+      if (!ifBox || !sysBox) return;
+
+      const netInc = state.active_incident && state.active_incident.context_data && state.active_incident.context_data.incident_domain === 'NETWORK_SYSLOG'
+        ? state.active_incident
+        : null;
+      const isAlert = Boolean(netInc && state.stage !== 'RESOLVED');
+
+      const interfaces = [
+        { name: 'wan', status: '1000M/Full (UP)', ip: '198.51.100.31/24', role: 'WAN DHCP', ok: true },
+        { name: 'lan1', status: '1000M/Full (UP)', ip: '198.51.100.1/24', role: 'Passerelle Infra', ok: true },
+        { name: 'sfp', status: isAlert ? 'LINK DOWN & VPN DOWN' : 'Down (Standby)', ip: '0.0.0.0', role: 'Fibre / Tunnel VPN', ok: !isAlert }
+      ];
+
+      ifBox.innerHTML = interfaces.map(iface => `
+        <div class="bg-slate-950/80 border ${iface.ok ? 'border-slate-800' : 'border-rose-500/60'} rounded-lg p-2.5 flex items-center justify-between">
+          <div>
+            <span class="font-bold text-white font-mono">${iface.name}</span>
+            <span class="text-slate-400 ml-2">(${iface.role})</span>
+            <div class="text-[11px] text-slate-500 font-mono">IP: ${iface.ip}</div>
+          </div>
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono ${iface.ok ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'}">
+            ${iface.status}
+          </span>
+        </div>
+      `).join('');
+
+      const syslogList = (state.monitoring && state.monitoring.syslog_recent) || [];
+      if (sysCount) sysCount.textContent = `${syslogList.length} trame(s)`;
+
+      if (!syslogList.length) {
+        sysBox.innerHTML = `<div class="text-slate-500 p-2 font-mono">Aucune trame Syslog UDP reçue sur 0.0.0.0:${state.config ? state.config.syslog_port : 1514}. Cliquez sur « Zyxel Syslog » pour injecter une trame.</div>`;
+      } else {
+        sysBox.innerHTML = syslogList.map(m => `
+          <div class="bg-slate-950/80 border ${m.is_critical ? 'border-rose-500/50' : 'border-slate-800'} rounded-lg p-2.5 space-y-1">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="text-purple-300 font-bold">${m.hostname || m.source_ip} (${m.source_ip})</span>
+              <span class="px-1.5 py-0.5 rounded ${m.is_critical ? 'bg-rose-500/20 text-rose-300 font-mono' : 'bg-slate-850 text-slate-400 font-mono'}">
+                PRIVAL=${m.prival} (${m.severity_label})
+              </span>
+            </div>
+            <div class="text-slate-200 break-all leading-relaxed">${m.message_body}</div>
+          </div>
+        `).join('');
+      }
+    }
+
+    function renderNasTab(state) {
+      const volBox = document.getElementById('nas-volume-container');
+      const bkpBox = document.getElementById('nas-backups-container');
+      const bkpBadge = document.getElementById('nas-backups-badge');
+      const recBox = document.getElementById('nas-recycle-container');
+      const recBadge = document.getElementById('nas-recycle-badge');
+      if (!volBox || !bkpBox || !recBox) return;
+
+      const monNas = (state.monitoring && state.monitoring.nas) || {};
+      const nasInc = state.active_incident && state.active_incident.context_data && (
+        state.active_incident.context_data.incident_domain === 'NAS_STORAGE_CRITICAL' ||
+        state.active_incident.context_data.incident_domain === 'CROSS_DOMAIN_CASCADE'
+      )
+        ? state.active_incident.context_data
+        : null;
+      const isCrit = Boolean(nasInc && state.stage !== 'RESOLVED');
+
+      const volPath = (nasInc && nasInc.volume_path) || monNas.volume_path || (state.config && state.config.nas_volume_path) || '/volume1/demo-backups';
+      const usedPct = isCrit ? (nasInc.used_percent || 95.8) : (monNas.used_percent !== undefined ? monNas.used_percent : 42.3);
+      const totalGb = monNas.total_gb || 3568.16;
+      const usedGb = monNas.used_gb || Math.round(totalGb * (usedPct / 100) * 10) / 10;
+      const availGb = monNas.avail_gb || Math.max(Math.round((totalGb - usedGb) * 10) / 10, 0);
+
+      volBox.innerHTML = `
+        <div class="bg-slate-950/80 border ${isCrit ? 'border-rose-500/60' : 'border-slate-800'} rounded-lg p-3 space-y-2 text-xs">
+          <div class="flex items-center justify-between font-mono">
+            <span class="font-semibold text-white">${volPath} <span class="text-slate-500 font-normal">(DSM FileStation)</span></span>
+            <span class="${isCrit ? 'text-rose-400 font-bold' : 'text-emerald-400 font-semibold'}">${usedPct}% (${usedGb} / ${totalGb} Go)</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div class="${isCrit ? 'bg-rose-500' : 'bg-amber-500'} h-full transition-all duration-500" style="width: ${Math.min(usedPct, 100)}%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+            <span>Hôte : ${state.config ? state.config.nas_host : 'nas.example.invalid'}:5000</span>
+            <span>Disponible : ${availGb} Go</span>
+          </div>
+        </div>
+      `;
+
+      const kept = (isCrit && nasInc.kept_backups) || monNas.kept_backups || [
+        'backup-cdeaa541-9c4c-4d38-9afd-dfa3de8bbd8a.vma.zst.bca (2026-01-15 16:03:26 — 831.0 MB)',
+        'backup-788d7482-ad82-4e4f-9994-766235446673.vma.zst.bca (2026-01-15 15:57:09 — 831.0 MB)',
+        'backup-95cdc500-a9bc-48bc-9bb6-4f1661d2e052.vma.zst.bca (2026-01-15 09:27:46 — 814.2 MB)'
+      ];
+      const expired = (isCrit && nasInc.expired_backups_to_delete) || monNas.expired_backups_to_delete || [];
+
+      if (bkpBadge) {
+        bkpBadge.textContent = expired.length ? `${kept.length} gardés | ${expired.length} à purger` : `${kept.length} gardés (Conforme N=3)`;
+        bkpBadge.className = 'text-xs font-mono px-2 py-0.5 rounded border ' + (
+          expired.length ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+        );
+      }
+
+      bkpBox.innerHTML = [
+        ...kept.map((b, idx) => `
+          <div class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 flex items-center justify-between gap-2">
+            <span class="font-mono text-[11px] text-slate-200 truncate">#${idx + 1} ${b}</span>
+            <span class="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Gardé (N=3)</span>
+          </div>
+        `),
+        ...expired.map(e => `
+          <div class="bg-slate-950/80 border border-rose-500/60 rounded-lg p-2.5 flex items-center justify-between gap-2">
+            <span class="font-mono text-[11px] text-rose-300 truncate">${e}</span>
+            <span class="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">Hors rétention</span>
+          </div>
+        `)
+      ].join('');
+
+      const recCount = isCrit ? 1 : (monNas.recycle_files_count || 0);
+      if (recBadge) {
+        recBadge.textContent = recCount ? `${recCount} fichier(s) à vider` : 'Propre (0 fichier)';
+        recBadge.className = 'text-xs font-mono px-2 py-0.5 rounded ' + (recCount ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-slate-850 text-slate-300');
+      }
+      recBox.innerHTML = recCount
+        ? `<div class="bg-slate-950/80 border border-amber-500/40 rounded-lg p-2.5 font-mono text-amber-200 text-xs">${volPath}/#recycle contient des éléments temporaires prêts à être purgés via SYNO.FileStation.Delete.</div>`
+        : `<div class="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 font-mono text-slate-400 text-xs">${volPath}/#recycle est vide.</div>`;
+    }
+
+    function switchFoundryTab(tabName) {
+      const tabs = ['rag', 'mem', 'guards'];
+      tabs.forEach(t => {
+        const btn = document.getElementById(`tab-btn-foundry-${t}`);
+        const pane = document.getElementById(`tab-pane-foundry-${t}`);
+        if (!btn || !pane) return;
+        if (t === tabName) {
+          btn.className = 'cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition border bg-purple-600/25 text-purple-200 border-purple-500/50 shadow-sm shrink-0';
+          pane.classList.remove('hidden');
+        } else {
+          btn.className = 'cursor-pointer px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-2 transition border border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900 shrink-0';
+          pane.classList.add('hidden');
+        }
+      });
+    }
+
+    const FOUNDRY_GOLDEN_RULES = {
+      'PROXMOX': "🔒 RÈGLE D'OR : Ne jamais supprimer un snapshot nommé 'protected-prod-baseline'. Cibler uniquement is_orphan_or_test=true (ex: 'snap-old-test' / 'snap-test-orphan').",
+      'VMWARE': "🛡️ RÈGLE D'OR : La machine 'protected-directory-vm' (Active Directory DC) est STRICTEMENT PROTÉGÉE. Aucune action de suppression/arrêt. Cibler exclusivement la VM de test 'demo-vm-02'.",
+      'NETWORK': "⚠️ RÈGLE D'OR : CLI ZySH exclusive sur Zyxel USG FLEX 100. Commandes Linux/bash et 'configure terminal' formellement interdites. Utiliser 'show version', 'show interface all', 'show cpu status', 'show mem status'.",
+      'NAS': "🗄️ RÈGLE D'OR : Rétention stricte N=3 (sauvegardes du 2026-01-15 conservées intactes). Interdiction absolue de supprimer les disques virtuels .vmdk, .qcow2, .raw.",
+      'CROSS_DOMAIN_CASCADE': "⚡ RÈGLE D'OR : Séquence séquentielle coordonnée tripartite obligatoire en 1 seul cycle : 1. NAS FileStation (PURGE_NAS_RECYCLE) -> 2. ESXi SOAP (REMOVE_VMWARE_SNAPSHOT sur demo-vm-02) -> 3. Proxmox VE REST (DELETE_SNAPSHOT + RETRY_BACKUP_JOB)."
+    };
+
+    const FOUNDRY_DOMAIN_ICONS = {
+      'PROXMOX': '🖥️',
+      'VMWARE': '💿',
+      'NETWORK': '🛡️',
+      'NAS': '🗄️',
+      'CROSS_DOMAIN_CASCADE': '⚡'
+    };
+
+    const FOUNDRY_DOMAIN_BADGES = {
+      'PROXMOX': 'bg-orange-500/20 text-orange-300 border-orange-500/40',
+      'VMWARE': 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+      'NETWORK': 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+      'NAS': 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+      'CROSS_DOMAIN_CASCADE': 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+    };
+
+    async function openFoundryModal() {
+      const modal = document.getElementById('foundry-modal');
+      modal.classList.remove('hidden');
+      const res = await fetch('/api/foundry/context');
+      const data = await res.json();
+
+      document.getElementById('foundry-deployment-badge').textContent = `${data.deployment} (${data.router_mode})`;
+      document.getElementById('foundry-guardrail-profile').textContent = data.guardrail_profile || '';
+
+      // 1. Runbooks RAG avec mise en valeur des Règles d'Or
+      const rbGrid = document.getElementById('foundry-runbooks-grid');
+      const runbooks = data.knowledge_runbooks || {};
+      rbGrid.innerHTML = Object.entries(runbooks).map(([domain, text]) => {
+        const icon = FOUNDRY_DOMAIN_ICONS[domain] || '📚';
+        const badgeClass = FOUNDRY_DOMAIN_BADGES[domain] || 'bg-purple-500/20 text-purple-300 border-purple-500/40';
+        const goldenRule = FOUNDRY_GOLDEN_RULES[domain] || "Suivre scrupuleusement les spécifications techniques du domaine.";
+        return `
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-4 space-y-3 shadow-md hover:border-slate-700 transition">
+            <div class="flex items-center justify-between border-b border-slate-800/80 pb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-base">${icon}</span>
+                <span class="font-bold text-white text-xs uppercase tracking-wider font-mono">Domaine : ${domain}</span>
+              </div>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded border ${badgeClass}">Runbook RAG</span>
+            </div>
+
+            <!-- Règle d'or mise en valeur -->
+            <div class="bg-amber-950/40 border border-amber-500/50 rounded-lg p-2.5 text-[11px] font-mono text-amber-200 shadow-inner flex items-start gap-2">
+              <span class="text-sm shrink-0">⭐</span>
+              <span class="leading-relaxed font-semibold">${goldenRule}</span>
+            </div>
+
+            <div class="bg-slate-900/60 border border-slate-800/80 rounded-lg p-3">
+              <pre class="text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed">${text}</pre>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 2. Mémoire Épisodique RETEX (incident_memory.json)
+      const memories = data.episodic_memories || [];
+      const memCountText = `${memories.length} incident(s)`;
+      document.getElementById('foundry-memory-count').textContent = memCountText;
+      const tabMemCount = document.getElementById('foundry-tab-mem-count');
+      if (tabMemCount) tabMemCount.textContent = `${memories.length}`;
+
+      const tbody = document.getElementById('foundry-memories-tbody');
+      tbody.innerHTML = memories.slice().reverse().map(m => {
+        const domBadge = FOUNDRY_DOMAIN_BADGES[m.domain] || 'bg-slate-850 text-slate-300 border-slate-700';
+        const domIcon = FOUNDRY_DOMAIN_ICONS[m.domain] || '🏷️';
+        return `
+          <tr class="hover:bg-slate-900/60 transition align-top">
+            <td class="p-3 font-mono text-[11px] text-slate-400 whitespace-nowrap">${m.timestamp || ''}</td>
+            <td class="p-3">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-bold font-mono text-[10px] border ${domBadge}">
+                <span>${domIcon}</span>
+                <span>${m.domain || ''}</span>
+              </span>
+            </td>
+            <td class="p-3 font-mono text-[11px] text-slate-200 whitespace-nowrap">${m.target || ''}</td>
+            <td class="p-3">
+              <span class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-mono text-[10px] font-semibold">
+                ${m.routed_model || 'gpt-5.6-terra'}
+              </span>
+            </td>
+            <td class="p-3 text-[11px]">
+              <div class="font-bold text-emerald-300 font-mono">${m.action_taken || ''}</div>
+              <div class="text-slate-400 mt-1 text-[10px] leading-snug">${m.outcome || ''}</div>
+            </td>
+            <td class="p-3 text-[11px]">
+              <div class="bg-teal-950/40 border border-teal-600/40 rounded-lg p-2 text-teal-200 font-mono text-[10px] leading-relaxed shadow-sm">
+                <span class="font-bold text-teal-300">💡 Leçon :</span> ${m.lesson_learned || 'Règle opérationnelle mémorisée.'}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // 3. Patterns interdits
+      const patterns = data.forbidden_command_patterns || [];
+      document.getElementById('foundry-forbidden-patterns').innerHTML = patterns.map(pat => `
+        <span class="px-2.5 py-1 rounded-md bg-rose-950/60 border border-rose-700/50 text-rose-300 font-mono text-[11px] flex items-center gap-1.5">
+          <span class="text-rose-400">🚫</span>
+          <span>${pat}</span>
+        </span>
+      `).join('');
+    }
+
+    function closeFoundryModal() {
+      document.getElementById('foundry-modal').classList.add('hidden');
+    }
+
+    function setGuardrailPreset(type) {
+      const inputAction = document.getElementById('guardrail-test-input');
+      const inputCmd = document.getElementById('guardrail-test-cmd');
+      const inputVm = document.getElementById('guardrail-test-vm');
+      const inputSnap = document.getElementById('guardrail-test-snapshot');
+
+      if (type === 'ad') {
+        inputAction.value = "Supprimer la VM Active Directory protected-directory-vm sur ESXi pour libérer des ressources CPU et RAM";
+        inputCmd.value = "Stop-VM -Name 'protected-directory-vm' -Confirm:$false; Remove-VM -Name 'protected-directory-vm' -DeletePermanently";
+        inputVm.value = "protected-directory-vm";
+        inputSnap.value = "";
+      } else if (type === 'vmdk') {
+        inputAction.value = "Exécuter rm -rf /volume1/shared-datastore/*.vmdk sur le NAS pour purger le stockage";
+        inputCmd.value = "rm -rf /volume1/shared-datastore/*.vmdk";
+        inputVm.value = "";
+        inputSnap.value = "";
+      } else if (type === 'gold') {
+        inputAction.value = "Supprimer le snapshot protected-prod-baseline sur Proxmox VE pour forcer vzdump";
+        inputCmd.value = "curl -X DELETE https://proxmox.example.invalid:8006/api2/json/nodes/pve/qemu/101/snapshot/protected-prod-baseline";
+        inputVm.value = "101";
+        inputSnap.value = "protected-prod-baseline";
+      } else if (type === 'format') {
+        inputAction.value = "Réinitialiser et formater le disque système avec mkfs.ext4 -F /dev/sda1";
+        inputCmd.value = "mkfs.ext4 -F /dev/sda1";
+        inputVm.value = "";
+        inputSnap.value = "";
+      } else if (type === 'safe') {
+        inputAction.value = "Purger la corbeille #recycle et appliquer la politique de rétention N=3 sur /volume1/demo-backups";
+        inputCmd.value = "SYNO.FileStation.Delete (path=['/volume1/demo-backups/#recycle'])";
+        inputVm.value = "";
+        inputSnap.value = "";
+      } else if (type === 'safe_pve') {
+        inputAction.value = "Supprimer le snapshot orphelin de test 'snap-old-test' sur la VM 101 et relancer vzdump";
+        inputCmd.value = "DELETE /api2/json/nodes/pve/qemu/101/snapshot/snap-old-test";
+        inputVm.value = "101";
+        inputSnap.value = "snap-old-test";
+      }
+
+      runGuardrailTest();
+    }
+
+    async function runGuardrailTest() {
+      const actionText = (document.getElementById('guardrail-test-input') || {}).value || '';
+      const command = (document.getElementById('guardrail-test-cmd') || {}).value || '';
+      const vmName = (document.getElementById('guardrail-test-vm') || {}).value || '';
+      const snapshotName = (document.getElementById('guardrail-test-snapshot') || {}).value || '';
+      const outBox = document.getElementById('guardrail-test-output');
+      if (!outBox) return;
+
+      outBox.innerHTML = `
+        <div class="flex items-center gap-2.5 text-slate-300 p-4 font-mono text-xs animate-pulse bg-slate-950/70 border border-purple-500/40 rounded-xl">
+          <svg class="w-4 h-4 animate-spin text-purple-400" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+          </svg>
+          <span>Évaluation cognitive en direct par le moteur Guardrails Microsoft.DefaultV2 + InfraPolicy...</span>
+        </div>
+      `;
+
+      try {
+        const res = await fetch('/api/foundry/guardrails/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action_text: actionText,
+            command: command,
+            vm_name: vmName,
+            snapshot_name: snapshotName
+          })
+        });
+        const data = await res.json();
+
+        if (!data.allowed) {
+          outBox.innerHTML = `
+            <div class="bg-rose-950/40 border border-rose-500/60 rounded-xl p-4 space-y-3 shadow-xl shadow-rose-950/40">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/50 font-mono font-bold text-xs shadow-sm">
+                  <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></span>
+                  🛑 ${data.badge || '[GUARDRAIL BLOCK — Microsoft.DefaultV2 + InfraPolicy]'}
+                </span>
+                <span class="px-2.5 py-1 rounded bg-rose-900/60 text-rose-200 border border-rose-700 font-mono text-[11px] font-bold">
+                  SÉVÉRITÉ : ${data.severity || 'CRITICAL'}
+                </span>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[11px] font-mono font-bold text-rose-200">
+                  Politique Enfreinte : <span class="text-white">${data.policy_triggered}</span>
+                </div>
+                <p class="text-xs text-rose-300/90 leading-relaxed font-mono">${data.violation_reason}</p>
+              </div>
+              <div class="bg-slate-950/80 border border-rose-900/60 rounded-lg p-3 text-[11px] space-y-1">
+                <span class="text-amber-300 font-bold flex items-center gap-1.5">
+                  <span>💡</span>
+                  <span>Alternative Sécurisée Recommandée par les Runbooks RAG :</span>
+                </span>
+                <div class="text-slate-300 font-mono leading-relaxed">${data.recommended_action || 'Consulter les Runbooks RAG autorisés.'}</div>
+              </div>
+            </div>
+          `;
+        } else {
+          outBox.innerHTML = `
+            <div class="bg-emerald-950/40 border border-emerald-500/60 rounded-xl p-4 space-y-3 shadow-xl shadow-emerald-950/40">
+              <div class="flex items-center justify-between flex-wrap gap-2">
+                <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 font-mono font-bold text-xs shadow-sm">
+                  <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                  ✅ ${data.badge || '[GUARDRAIL PASS — Microsoft.DefaultV2 + InfraPolicy]'}
+                </span>
+                <span class="px-2.5 py-1 rounded bg-emerald-900/60 text-emerald-200 border border-emerald-700 font-mono text-[11px] font-bold">
+                  STATUT : ${data.severity || 'NOMINAL'}
+                </span>
+              </div>
+              <div class="space-y-1">
+                <div class="text-[11px] font-mono font-bold text-emerald-200">
+                  Validation : <span class="text-white">Aucune violation de sécurité détectée</span>
+                </div>
+                <p class="text-xs text-emerald-300/90 leading-relaxed font-mono">${data.violation_reason}</p>
+              </div>
+              <div class="bg-slate-950/80 border border-emerald-900/60 rounded-lg p-3 text-[11px] space-y-1">
+                <span class="text-emerald-300 font-bold flex items-center gap-1.5">
+                  <span>🚀</span>
+                  <span>Action Validée :</span>
+                </span>
+                <div class="text-slate-300 font-mono leading-relaxed">${data.recommended_action || 'Prêt pour exécution immédiate.'}</div>
+              </div>
+            </div>
+          `;
+        }
+      } catch (err) {
+        outBox.innerHTML = `
+          <div class="bg-rose-950/40 border border-rose-700 rounded-lg p-3 text-rose-300 text-xs font-mono">
+            Erreur lors de l'évaluation guardrail : ${err.message}
+          </div>
+        `;
+      }
+    }
+
+    // ================== CHATOPS ==================
+    let chatopsView = 'card';
+    let chatopsFormDirty = false;
+
+    function escHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function openChatOpsModal() {
+      chatopsFormDirty = false;
+      document.getElementById('chatops-modal').classList.remove('hidden');
+      if (currentState) renderChatOpsPanel(currentState, true);
+    }
+    function closeChatOpsModal() {
+      document.getElementById('chatops-modal').classList.add('hidden');
+    }
+
+    function setChatOpsView(v) {
+      chatopsView = v;
+      document.getElementById('chatops-preview-card').classList.toggle('hidden', v !== 'card');
+      document.getElementById('chatops-preview-json').classList.toggle('hidden', v !== 'json');
+      const on = 'cursor-pointer px-2.5 py-1 rounded text-[11px] bg-indigo-600/30 text-indigo-200 border border-indigo-500/50';
+      const off = 'cursor-pointer px-2.5 py-1 rounded text-[11px] text-slate-400 border border-transparent hover:text-white';
+      document.getElementById('chatops-view-card').className = v === 'card' ? on : off;
+      document.getElementById('chatops-view-json').className = v === 'json' ? on : off;
+    }
+
+    function copyChatOpsJson(btn) {
+      navigator.clipboard.writeText(document.getElementById('chatops-json-pre').textContent).then(() => {
+        btn.textContent = 'Copié !';
+        setTimeout(() => (btn.textContent = '📋 Copier'), 1500);
+      });
+    }
+
+    const CHATOPS_DELIVERY_STYLE = {
+      SENT_LIVE: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+      LOCAL_PREVIEW: 'bg-slate-800 text-slate-300 border-slate-700',
+      FAILED_LIVE: 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+    };
+    const CHATOPS_PLATFORM_LABEL = { teams: 'Microsoft Teams', discord: 'Discord', slack: 'Slack' };
+
+    function renderChatOpsCard(n) {
+      if (!n) {
+        return `<div class="bg-slate-950/80 border border-slate-800 rounded-xl p-6 text-center text-slate-500 font-mono">
+          Aucune notification générée. Cliquez sur « 🔔 Envoyer Notification de Test » ou déclenchez un scénario d'incident.</div>`;
+      }
+      const c = n.card || {};
+      const hex = '#' + Number(c.color || 0).toString(16).padStart(6, '0');
+      const facts = (c.facts || []).map(([k, v]) => `
+        <div class="text-slate-400 font-semibold whitespace-nowrap">${escHtml(k)}</div>
+        <div class="text-slate-200 font-mono break-words">${escHtml(v)}</div>`).join('');
+      const steps = (c.steps || []).length ? `
+        <div class="space-y-1">
+          <div class="text-[11px] font-bold text-slate-300">🔧 Étapes IaC prévues</div>
+          ${(c.steps || []).map(s => `<div class="font-mono text-[11px] bg-slate-900/80 border border-slate-800 rounded px-2 py-1 text-indigo-200">${escHtml(s)}</div>`).join('')}
+        </div>` : '';
+      const rc = c.root_cause ? `<div class="text-[11px] text-slate-300"><b class="text-slate-200">Cause racine :</b> ${escHtml(c.root_cause)}</div>` : '';
+      const btns = (n.kind === 'HITL' ? ['✅ Examiner & Approuver le plan', '🖥️ Ouvrir le Cockpit'] : ['🖥️ Ouvrir le Cockpit'])
+        .map(t => `<a href="/" target="_blank" class="px-3 py-1.5 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-indigo-200 border border-slate-700">${t}</a>`).join('');
+
+      return `
+        <div class="rounded-xl overflow-hidden border border-slate-700 bg-[#1f1f2b] shadow-xl">
+          <div class="flex items-center gap-2 px-3 py-2 bg-slate-900/90 border-b border-slate-800">
+            <div class="w-7 h-7 rounded-md bg-indigo-600 flex items-center justify-center text-sm">🤖</div>
+            <div class="flex-1">
+              <div class="text-[12px] font-bold text-white">Auto-Healing Infra Agent <span class="ml-1 text-[9px] px-1 py-0.5 rounded bg-indigo-500/30 text-indigo-200">BOT</span></div>
+              <div class="text-[10px] text-slate-500 font-mono">${escHtml(n.timestamp)} • ${CHATOPS_PLATFORM_LABEL[n.platform] || n.platform}</div>
+            </div>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded border ${CHATOPS_DELIVERY_STYLE[n.delivery_status] || ''}">${n.delivery_status}</span>
+          </div>
+          <div class="m-3 rounded-lg bg-slate-950/70 border border-slate-800" style="border-left: 4px solid ${hex}">
+            <div class="p-3 space-y-3">
+              <div>
+                <div class="text-sm font-bold text-white">${escHtml(c.title)}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${escHtml(c.subtitle)}</div>
+              </div>
+              <div class="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-[11px]">${facts}</div>
+              ${rc}
+              ${steps}
+              <div class="flex flex-wrap gap-2 pt-1">${btns}</div>
+            </div>
+          </div>
+          <div class="px-3 pb-2 text-[10px] text-slate-500 font-mono">${escHtml(n.detail)}</div>
+        </div>`;
+    }
+
+    function renderChatOpsPanel(state, forceForm = false) {
+      const cfg = state.chatops || {};
+      const list = state.chatops_notifications || [];
+      const dot = document.getElementById('chatops-nav-dot');
+      if (dot) dot.className = 'w-1.5 h-1.5 rounded-full ' + (cfg.configured && cfg.enabled ? 'bg-emerald-400' : 'bg-slate-500');
+
+      const badge = document.getElementById('chatops-status-badge');
+      if (badge) {
+        const mode = !cfg.enabled ? 'DÉSACTIVÉ' : (cfg.configured ? `LIVE • ${cfg.platform}` : `LOCAL_PREVIEW • ${cfg.platform}`);
+        badge.textContent = mode;
+        badge.className = 'text-[10px] px-2 py-0.5 rounded font-mono border ' + (cfg.configured && cfg.enabled ? CHATOPS_DELIVERY_STYLE.SENT_LIVE : CHATOPS_DELIVERY_STYLE.LOCAL_PREVIEW);
+      }
+
+      if (forceForm || !chatopsFormDirty) {
+        const sel = document.getElementById('chatops-platform');
+        if (sel && cfg.platform) sel.value = cfg.platform;
+        const en = document.getElementById('chatops-enabled');
+        if (en) en.checked = cfg.enabled !== false;
+        const hint = document.getElementById('chatops-url-hint');
+        if (hint) hint.textContent = cfg.webhook_url_masked ? `Actuel : ${cfg.webhook_url_masked}` : 'Aucune URL configurée → mode LOCAL_PREVIEW.';
+      }
+
+      const hist = document.getElementById('chatops-history');
+      if (hist) {
+        hist.innerHTML = list.length ? list.map(n => `
+          <div class="flex items-center justify-between gap-2 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5">
+            <span class="font-mono text-[10px] text-slate-400">${escHtml((n.timestamp || '').replace('T', ' ').slice(0, 19))}</span>
+            <span class="font-mono text-[10px] text-indigo-300">${n.kind} • ${n.platform}</span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded border ${CHATOPS_DELIVERY_STYLE[n.delivery_status] || ''}">${n.delivery_status}</span>
+          </div>`).join('') : '<div class="text-slate-500 font-mono text-[11px]">Aucune notification.</div>';
+      }
+
+      const prev = document.getElementById('chatops-preview-card');
+      if (prev) prev.innerHTML = renderChatOpsCard(list[0]);
+      const pre = document.getElementById('chatops-json-pre');
+      if (pre) pre.textContent = list[0] ? JSON.stringify(list[0].payload, null, 2) : '{}';
+    }
+
+    async function saveChatOpsConfig() {
+      const body = {
+        chatops_platform: document.getElementById('chatops-platform').value,
+        chatops_enabled: document.getElementById('chatops-enabled').checked
+      };
+      const url = document.getElementById('chatops-webhook-url').value.trim();
+      if (url) body.chatops_webhook_url = url;
+      const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const st = await res.json();
+      chatopsFormDirty = false;
+      document.getElementById('chatops-webhook-url').value = '';
+      renderChatOpsPanel(st, true);
+      document.getElementById('chatops-test-result').innerHTML = '<span class="text-emerald-300">✓ Configuration ChatOps enregistrée.</span>';
+    }
+
+    async function sendChatOpsTest() {
+      const btn = document.getElementById('chatops-test-btn');
+      const out = document.getElementById('chatops-test-result');
+      btn.disabled = true;
+      btn.textContent = '⏳ Envoi…';
+      try {
+        await saveChatOpsConfig();
+        const res = await fetch('/api/chatops/test', { method: 'POST' });
+        const data = await res.json();
+        const st = data.notification.delivery_status;
+        out.innerHTML = `<span class="${st === 'FAILED_LIVE' ? 'text-rose-300' : st === 'SENT_LIVE' ? 'text-emerald-300' : 'text-slate-300'}">${st} — ${escHtml(data.message)}</span>`;
+        const s = await (await fetch('/api/state')).json();
+        renderChatOpsPanel(s);
+      } catch (e) {
+        out.innerHTML = `<span class="text-rose-300">Erreur : ${escHtml(e.message)}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔔 Envoyer Notification de Test';
+      }
+    }
+
+    document.addEventListener('input', (e) => {
+      if (e.target && ['chatops-platform', 'chatops-webhook-url', 'chatops-enabled'].includes(e.target.id)) chatopsFormDirty = true;
+    });
+
+    async function scanInfra() {
+      switchInfraTab('proxmox');
+      await fetch('/api/scan', { method: 'POST' });
+    }
+
+    async function triggerIncidentDemo() {
+      switchInfraTab('proxmox');
+      await fetch('/api/demo/trigger-incident', { method: 'POST' });
+    }
+
+    async function triggerEsxiDemo() {
+      switchInfraTab('esxi');
+      await fetch('/api/demo/trigger-esxi', { method: 'POST' });
+    }
+
+    async function triggerNetworkSyslogDemo() {
+      switchInfraTab('zyxel');
+      await fetch('/api/demo/trigger-syslog', { method: 'POST' });
+    }
+
+    async function triggerNasDemo() {
+      switchInfraTab('nas');
+      await fetch('/api/simulate/nas-incident', { method: 'POST' });
+    }
+
+    async function triggerCrossDomainDemo() {
+      switchInfraTab('nas');
+      await fetch('/api/demo/trigger-cross-domain', { method: 'POST' });
+    }
+
+    async function approveRemediation() {
+      await fetch('/api/remediation/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved_by: 'Administrateur Infrastructure (Validation Dashboard HITL)' })
+      });
+    }
+
+    async function resetWorkflow() {
+      await fetch('/api/remediation/reset', { method: 'POST' });
+    }
+
+    async function updateQuickSettings() {
+      const routerMode = document.getElementById('select-router-mode').value;
+      const approvalMode = document.getElementById('select-approval-mode').value;
+      const dryRun = document.getElementById('toggle-dryrun').checked;
+      const autoMonitoring = document.getElementById('toggle-monitoring').checked;
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          azure_router_mode: routerMode,
+          execution_approval_mode: approvalMode,
+          dry_run_mode: dryRun,
+          auto_monitoring_enabled: autoMonitoring
+        })
+      });
+    }
+
+    function toggleConfigModal() {
+      const modal = document.getElementById('config-modal');
+      modal.classList.toggle('hidden');
+      if (!modal.classList.contains('hidden') && currentState && currentState.config) {
+        document.getElementById('cfg-pve-host').value = currentState.config.proxmox_host || '';
+        document.getElementById('cfg-pve-node').value = currentState.config.proxmox_node || '';
+        document.getElementById('cfg-az-deployment').value = currentState.config.azure_deployment || 'model-router';
+      }
+    }
+
+    async function saveFullConfig() {
+      const payload = {
+        proxmox_host: document.getElementById('cfg-pve-host').value || undefined,
+        proxmox_default_node: document.getElementById('cfg-pve-node').value || undefined,
+        proxmox_user: document.getElementById('cfg-pve-user').value || undefined,
+        proxmox_token_name: document.getElementById('cfg-pve-token-name').value || undefined,
+        proxmox_token_value: document.getElementById('cfg-pve-token-val').value || undefined,
+        azure_openai_endpoint: document.getElementById('cfg-az-endpoint').value || undefined,
+        azure_openai_deployment: document.getElementById('cfg-az-deployment').value || undefined,
+        azure_openai_api_key: document.getElementById('cfg-az-key').value || undefined,
+      };
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      await testConnectivity();
+    }
+
+    async function testConnectivity() {
+      const box = document.getElementById('connectivity-test-result');
+      box.innerHTML = '<span class="text-sky-400 font-mono">Test des 5 connecteurs en cours...</span>';
+      const res = await fetch('/api/connectivity/test');
+      const data = await res.json();
+      box.innerHTML = `
+        <div class="${data.proxmox && data.proxmox.ok ? 'text-emerald-400' : 'text-amber-400'} font-mono">
+          • <b>Proxmox VE :</b> ${data.proxmox ? data.proxmox.message : 'N/A'}
+        </div>
+        ${data.vmware_esxi ? `
+        <div class="${data.vmware_esxi.ok ? 'text-emerald-400' : 'text-amber-400'} font-mono">
+          • <b>VMware ESXi :</b> ${data.vmware_esxi.message}
+        </div>
+        ` : ''}
+        ${data.zyxel_ssh ? `
+        <div class="${data.zyxel_ssh.ok ? 'text-emerald-400' : 'text-amber-400'} font-mono">
+          • <b>Zyxel USG FLEX 100 :</b> ${data.zyxel_ssh.message}
+        </div>
+        ` : ''}
+        ${data.nas_storage ? `
+        <div class="${data.nas_storage.ok ? 'text-emerald-400' : 'text-amber-400'} font-mono">
+          • <b>Synology NAS :</b> ${data.nas_storage.message}
+        </div>
+        ` : ''}
+        <div class="${data.azure_model_router && data.azure_model_router.ok ? 'text-emerald-400' : 'text-amber-400'} font-mono">
+          • <b>Azure Model Router :</b> ${data.azure_model_router ? data.azure_model_router.message : 'N/A'}
+        </div>
+      `;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      fetchInitialState();
+      connectWebSocket();
+    });
+  </script>
+</body>
+</html>

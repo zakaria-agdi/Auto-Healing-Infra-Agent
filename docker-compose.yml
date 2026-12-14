@@ -1,0 +1,28 @@
+# ==============================================================================
+# Docker Compose — Auto-Healing Infra Agent
+# Déploiement Conteneurisé Multi-Connecteurs & Azure AI Foundry Model Router
+# ==============================================================================
+
+services:
+  auto-healing-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auto-healing-infra-agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      # Dashboard Web, REST API & WebSockets
+      - "8000:8000/tcp"
+      # Récepteur Syslog UDP asynchrone (Pare-feu Zyxel ZyWALL / USG FLEX 100)
+      - "1514:1514/udp"
+    volumes:
+      # Persistance de la mémoire épisodique des incidents (incident_memory.json)
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/state"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

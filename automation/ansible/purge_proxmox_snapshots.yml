@@ -1,0 +1,50 @@
+---
+# Playbook Ansible généré pour l'Agent Exécuteur (Auto-Healing Infra Agent)
+# Scénario : Consolidation & purge des snapshots orphelins de test + Relance vzdump Proxmox VE
+- name: "Remédiation Autonome Proxmox VE - Purge Snapshots Orphelins & Relance Backup"
+  hosts: localhost
+  gather_facts: false
+  vars:
+    pve_api_host: "{{ lookup('env', 'PROXMOX_HOST') | default('https://proxmox.example.invalid:8006', true) }}"
+    pve_node: "{{ lookup('env', 'PROXMOX_DEFAULT_NODE') | default('pve-demo', true) }}"
+    pve_storage: "nas-backup-ds01"
+    critical_vmid: 101
+    orphan_snapshots:
+      - { vmid: 102, snapname: "snap-test-ci-2026-09-12-orphan" }
+      - { vmid: 108, snapname: "snap-dev-sandbox-old" }
+      - { vmid: 112, snapname: "snap-staging-pre-patch-orphan" }
+
+  tasks:
+    - name: "1. Purger les snapshots orphelins des VMs de test via l'API Proxmox VE"
+      ansible.builtin.uri:
+        url: "{{ pve_api_host }}/api2/json/nodes/{{ pve_node }}/qemu/{{ item.vmid }}/snapshot/{{ item.snapname }}"
+        method: DELETE
+        validate_certs: false
+        headers:
+          Authorization: "PVEAPIToken={{ lookup('env', 'PROXMOX_USER') }}!{{ lookup('env', 'PROXMOX_TOKEN_NAME') }}={{ lookup('env', 'PROXMOX_TOKEN_VALUE') }}"
+      loop: "{{ orphan_snapshots }}"
+      register: snap_delete_results
+
+    - name: "2. Vérifier que la capacité du datastore NAS est redescendue sous le seuil critique (90%)"
+      ansible.builtin.uri:
+        url: "{{ pve_api_host }}/api2/json/nodes/{{ pve_node }}/storage/{{ pve_storage }}/status"
+        method: GET
+        validate_certs: false
+        headers:
+          Authorization: "PVEAPIToken={{ lookup('env', 'PROXMOX_USER') }}!{{ lookup('env', 'PROXMOX_TOKEN_NAME') }}={{ lookup('env', 'PROXMOX_TOKEN_VALUE') }}"
+      register: storage_status
+
+    - name: "3. Relancer automatiquement le job de sauvegarde vzdump (zstd)"
+      ansible.builtin.uri:
+        url: "{{ pve_api_host }}/api2/json/nodes/{{ pve_node }}/vzdump"
+        method: POST
+        validate_certs: false
+        body_format: form-urlencoded
+        headers:
+          Authorization: "PVEAPIToken={{ lookup('env', 'PROXMOX_USER') }}!{{ lookup('env', 'PROXMOX_TOKEN_NAME') }}={{ lookup('env', 'PROXMOX_TOKEN_VALUE') }}"
+        body:
+          vmid: "{{ critical_vmid }}"
+          storage: "{{ pve_storage }}"
+          mode: "snapshot"
+          compress: "zstd"
+      register: vzdump_job

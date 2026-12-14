@@ -1,0 +1,70 @@
+# ==============================================================================
+# Git Ignore - Auto-Healing Infra Agent
+# ==============================================================================
+
+# Fichiers d'environnement et secrets critiques (JAMAIS COMMITTER .env !)
+.env
+.env.*
+!.env.example
+/data/incident_memory.json
+/PROJECT_MEMORY.md
+/.agents/
+
+# Bytecode Python et caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Environnements virtuels
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# Caches de tests et typage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Logs et fichiers temporaires
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
+*.pem
+*.key
+*.pfx
+
+# IDE et éditeurs
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Système d'exploitation
+.DS_Store
+Thumbs.db
+desktop.ini
